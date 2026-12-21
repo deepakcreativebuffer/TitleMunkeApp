@@ -15,7 +15,7 @@ import {CurrentUserAvatar} from '../../components/CurrentUserAvatar';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {appColors, typography, scaleWidth} from '../../global';
 import {useDrawer} from '../../context/DrawerContext';
-import {useFetch} from '../../hooks';
+import {usePaginatedFetch} from '../../hooks';
 import {shareCsvInApp} from '../../utils/documents';
 import {ConfirmModal} from '../../components/ConfirmModal';
 import {getListDemoReq, markDemoRequestContacted} from '../../api/userAdmin.api';
@@ -43,8 +43,8 @@ const fmtDate = (raw?: string | number): string => {
   });
 };
 
-const mapReq = (res: any) =>
-  listFrom(res).map((r, i) => ({
+const mapReq = (list: any[]) =>
+  list.map((r, i) => ({
     id: String(r.id ?? i),
     name: r.name ?? '—',
     contact: r.email ?? r.phone_number ?? r.phoneNumber ?? '—',
@@ -60,12 +60,22 @@ export const DemoRequestsScreen = () => {
   const [tab, setTab] = useState<'pending' | 'contacted'>('pending');
   const isPending = tab === 'pending';
 
-  const fetcher = useCallback(
-    () => getListDemoReq(isPending ? undefined : 'CONTACTED'),
+  // 10 per page + Load More, like the web (demo-requests.jsx).
+  const fetchPage = useCallback(
+    (token: string | null) =>
+      getListDemoReq(isPending ? undefined : 'CONTACTED', 10, token),
     [isPending],
   );
-  const {data, loading, reload} = useFetch(fetcher, [isPending]);
-  const rows = useMemo(() => (data ? mapReq(data) : []), [data]);
+  const {items, loading, loadingMore, hasMore, loadMore, reload} =
+    usePaginatedFetch(
+      fetchPage,
+      (res: any) => ({
+        items: listFrom(res),
+        nextToken: res?.nextToken || res?.data?.nextToken || null,
+      }),
+      [isPending],
+    );
+  const rows = useMemo(() => mapReq(items), [items]);
 
   const [pending, setPending] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -232,6 +242,19 @@ export const DemoRequestsScreen = () => {
             </View>
           ))
         )}
+        {hasMore && rows.length > 0 ? (
+          <TouchableOpacity
+            style={styles.moreBtn}
+            activeOpacity={0.85}
+            disabled={loadingMore}
+            onPress={loadMore}>
+            {loadingMore ? (
+              <ActivityIndicator color={appColors.maroon} />
+            ) : (
+              <Text style={styles.moreText}>Load more</Text>
+            )}
+          </TouchableOpacity>
+        ) : null}
       </ScrollView>
 
       <ConfirmModal
@@ -256,6 +279,19 @@ const shadow = {
 };
 
 const styles = StyleSheet.create({
+  moreBtn: {
+    alignSelf: 'center',
+    marginTop: scaleWidth(14),
+    paddingHorizontal: scaleWidth(24),
+    height: scaleWidth(42),
+    minWidth: scaleWidth(130),
+    borderRadius: scaleWidth(12),
+    borderWidth: 1.2,
+    borderColor: appColors.maroon,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreText: {...typography(600, 14, 'maroon'), fontWeight: '600'},
   bg: {flex: 1, backgroundColor: appColors.background},
   scroll: {paddingHorizontal: scaleWidth(20)},
   header: {

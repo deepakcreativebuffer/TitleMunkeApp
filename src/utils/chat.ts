@@ -1,3 +1,4 @@
+import {getSignedUrlForObject} from '../api/files.api';
 import type {
   WsConversation,
   WsMessage,
@@ -38,7 +39,8 @@ export const conversationAvatar = (
     return {
       name: conv.group?.name ?? 'Group',
       id: `g${conv.id}`,
-      imageUrl: conv.group?.image_url ?? (key ? attachmentUrl(key) : undefined),
+      // No signed URL → Avatar signs `imageKey` itself (private bucket).
+      imageUrl: conv.group?.image_url ?? undefined,
       imageKey: key,
     };
   }
@@ -51,17 +53,10 @@ export const conversationAvatar = (
   };
 };
 
-// The URL to load a user's profile photo. Prefers the backend-signed URL (works
-// with a private bucket); falls back to a public URL from the key (only works
-// if the bucket/object is public — otherwise 403s and the avatar shows initials).
-export const userImageUrl = (user?: WsUser): string | undefined => {
-  if (user?.profile_image_url) {
-    return user.profile_image_url;
-  }
-  return user?.profile_image_key
-    ? attachmentUrl(user.profile_image_key)
-    : undefined;
-};
+// The backend-signed URL of a user's profile photo, if it sent one. Without
+// it, Avatar signs `profile_image_key` on demand (the bucket is private).
+export const userImageUrl = (user?: WsUser): string | undefined =>
+  user?.profile_image_url ?? undefined;
 
 // One-line preview of a single message.
 export const messagePreview = (m?: WsMessage): string => {
@@ -171,16 +166,16 @@ export const withinEditWindow = (m: WsMessage): boolean => {
   return !isNaN(created) && Date.now() - created < 15 * 60 * 1000;
 };
 
-// Fallback public S3 URL for an attachment key. Only works if the bucket/object
-// is public — a private object needs a signed URL (see attachmentViewUrl).
-export const attachmentUrl = (fileKey: string): string =>
-  `https://titlemunke-dev.s3.amazonaws.com/${fileKey}`;
-
-// The URL to actually open/preview an attachment. Prefer a signed GET URL the
-// backend attached to the message (works with a private bucket); fall back to
-// the raw key URL only if no signed URL was provided.
+// The signed GET URL the backend attached to the message, or '' when there is
+// none (e.g. a live message). Media is in a private bucket, so callers sign
+// the key on demand: the image cache does it automatically, and
+// resolveAttachmentUrl does it for opening a file.
 export const attachmentViewUrl = (a: WsAttachment): string =>
-  a.url ?? a.signed_url ?? a.download_url ?? attachmentUrl(a.file_key);
+  a.url ?? a.signed_url ?? a.download_url ?? '';
+
+export const resolveAttachmentUrl = async (a: WsAttachment): Promise<string> =>
+  attachmentViewUrl(a) ||
+  (a.file_key ? getSignedUrlForObject(a.file_key).catch(() => '') : '');
 
 // Group reactions into { emoji: count } with whether I reacted.
 export const groupReactions = (

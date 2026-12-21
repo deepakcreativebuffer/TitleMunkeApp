@@ -1,6 +1,6 @@
-import type {NativeStackScreenProps} from '@react-navigation/native-stack';
-import type {NavigatorScreenParams} from '@react-navigation/native';
-import type {NearbyProperty} from '../data/nearbyProperties';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { NavigatorScreenParams } from '@react-navigation/native';
+import type { NearbyProperty } from '../data/nearbyProperties';
 
 // Bottom-tab routes (the tabs inside TabNavigator).
 export type TabParamList = {
@@ -14,10 +14,12 @@ export type TabParamList = {
 export type AppStackParamList = {
   SplashScreen: undefined;
   OnboardingScreen: undefined;
-  LoginScreen: undefined;
+  // `unlocked` = returning from AccountLocked after a successful unlock.
+  LoginScreen: { unlocked?: boolean } | undefined;
   ForgotPassword: undefined;
+  AccountLocked: { email: string };
   TabNavigator: NavigatorScreenParams<TabParamList> | undefined;
-  PropertyReport: {address: string; when: string; searchId?: string};
+  PropertyReport: { address: string; when: string; searchId?: string };
   SearchProgress: undefined;
   SearchMap: {
     items: Array<{
@@ -28,8 +30,23 @@ export type AppStackParamList = {
       searchId?: string;
       latitude?: number;
       longitude?: number;
+      // NYC rows open the NYC property screen instead of the PA report.
+      nyc?: NycLotParam;
     }>;
   };
+  // NYC quick search results (web common/ny-search.jsx results table).
+  NycSearchResults: { address: string; boro: string };
+  // NYC property details + report (web AdvancedPropertyDetails).
+  NycProperty: NycLotParam;
+  // NYC Advanced Search (web /<role>/advanced-search).
+  AdvancedSearch: undefined;
+  FlaggedProperties: undefined;
+  // Dashboard "View More" business list (web */dashboard/*-business).
+  BusinessList: {
+    kind: 'adminOrg' | 'adminBroker' | 'adminAgent' | 'orgBroker' | 'orgAgent';
+    filter?: string;
+  };
+  NycDataUpdates: undefined;
   NearbySearch: undefined;
   NearbyMap: {
     property?: NearbyProperty;
@@ -49,8 +66,8 @@ export type AppStackParamList = {
   };
   NewChat: undefined;
   NewGroup: undefined;
-  GroupInfo: {conversationId: number; groupId: number; title?: string};
-  ContactInfo: {conversationId: number; title?: string};
+  GroupInfo: { conversationId: number; groupId: number; title?: string };
+  ContactInfo: { conversationId: number; title?: string };
   DocumentViewer: {
     url: string;
     name?: string;
@@ -58,17 +75,23 @@ export type AppStackParamList = {
     fileKey?: string;
     isImage?: boolean;
   };
-  WebPage: {url: string; title: string};
+  WebPage: { url: string; title: string };
   Agents: undefined;
-  AddAgent: {agent?: AgentFormParam} | undefined;
+  AddAgent: { agent?: AgentFormParam } | undefined;
   EditProfile: undefined;
   ChangePassword: undefined;
   AiGovernance: undefined;
   AdvancedSettings: undefined;
-  AgentDetails: {agentId: string; name?: string};
-  BrokerDetails: {brokerId: string; name?: string};
-  OrgDetails: {orgId: string; name?: string};
-  AdminBrokerDetails: {brokerId: string; name?: string};
+  AgentDetails: { agentId: string; name?: string };
+  // Header + the user's property searches (web broker-property-search).
+  // kind 'organisation' = admin "View Organisation's Searches".
+  BrokerDetails: {
+    brokerId: string;
+    name?: string;
+    kind?: 'broker' | 'organisation';
+  };
+  OrgDetails: { orgId: string; name?: string };
+  AdminBrokerDetails: { brokerId: string; name?: string };
   Search: undefined;
   Requests: undefined;
   Settings: undefined;
@@ -80,6 +103,19 @@ export type AppStackParamList = {
     user?: OrgUserParam;
   };
   // Add new screen routes here
+};
+
+// A NYC tax lot (borough / block / lot), plus what the list row already knew
+// (web passes the row as router state for the lat/lng + borough fallbacks).
+export type NycLotParam = {
+  boro: string;
+  block: string;
+  lot: string;
+  bbl?: string;
+  address?: string;
+  // Opened from a Document search (web ?fromDoc=true): overview hidden.
+  fromDoc?: boolean;
+  property?: Record<string, unknown>;
 };
 
 // User payload passed to the Add/Edit org-user screen (edit mode when present).

@@ -1,7 +1,13 @@
 import {combineReducers} from '@reduxjs/toolkit';
 import {persistReducer, createTransform} from 'redux-persist';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {userSlice, searchSlice, messagingSlice} from '../slices';
+import {
+  userSlice,
+  searchSlice,
+  messagingSlice,
+  regionSlice,
+  nycReportSlice,
+} from '../slices';
 
 const MAX_MESSAGES_PER_CONVERSATION = 50;
 
@@ -38,6 +44,8 @@ const messagingPersistConfig = {
 const rootReducer = combineReducers({
   user: userSlice,
   search: searchSlice,
+  region: regionSlice,
+  nycReport: nycReportSlice,
   messaging: persistReducer(messagingPersistConfig, messagingSlice),
 });
 

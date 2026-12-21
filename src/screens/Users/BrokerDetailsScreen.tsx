@@ -1,4 +1,4 @@
-import React, {useCallback, useMemo, useState} from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -10,17 +10,23 @@ import {
   StatusBar,
   ActivityIndicator,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {appColors, typography, scaleWidth} from '../../global';
-import {AppScreenProps} from '../../types';
-import {useFetch} from '../../hooks';
-import {getBrokerDetails, getAgentSearches} from '../../api/userAdmin.api';
-import {RangeFilter, DateRange} from '../../components/RangeFilter';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { appColors, typography, scaleWidth } from '../../global';
+import { AppScreenProps } from '../../types';
+import { useFetch } from '../../hooks';
+import {
+  getBrokerDetails,
+  getAgentSearches,
+  getOrganisationDetails,
+} from '../../api/userAdmin.api';
+import { RangeFilter, DateRange } from '../../components/RangeFilter';
+import {
+  UserDetailHeader,
+  unwrapDetail,
+} from '../../components/UserDetailHeader';
 
 const gridBg = require('../../assets/images/grid-bg.png');
 const icChevron = require('../../assets/images/ic-chevron.png');
-
-const unwrap = (raw: any) => raw?.data ?? raw;
 
 const fmtDate = (raw?: string | number, withTime = false): string => {
   if (!raw) {
@@ -34,19 +40,21 @@ const fmtDate = (raw?: string | number, withTime = false): string => {
     month: 'short',
     day: '2-digit',
     year: 'numeric',
-    ...(withTime ? {hour: '2-digit', minute: '2-digit', second: '2-digit'} : {}),
+    ...(withTime
+      ? { hour: '2-digit', minute: '2-digit', second: '2-digit' }
+      : {}),
   });
 };
 
-const statusMeta = (status?: string): {bg: string; color: string} => {
+const statusMeta = (status?: string): { bg: string; color: string } => {
   const s = String(status ?? '').toUpperCase();
   if (s === 'ACTIVE' || s === 'SUCCESS') {
-    return {bg: 'rgba(30,130,33,0.13)', color: appColors.success};
+    return { bg: 'rgba(30,130,33,0.13)', color: appColors.success };
   }
   if (s === 'DELETED' || s === 'FAILED') {
-    return {bg: 'rgba(193,52,52,0.13)', color: appColors.error};
+    return { bg: 'rgba(193,52,52,0.13)', color: appColors.error };
   }
-  return {bg: 'rgba(162,120,30,0.15)', color: appColors.warning};
+  return { bg: 'rgba(162,120,30,0.15)', color: appColors.warning };
 };
 
 export const BrokerDetailsScreen = ({
@@ -55,15 +63,22 @@ export const BrokerDetailsScreen = ({
 }: AppScreenProps<'BrokerDetails'>) => {
   const insets = useSafeAreaInsets();
   const brokerId = route.params?.brokerId;
+  const isOrg = route.params?.kind === 'organisation';
   const [range, setRange] = useState<DateRange>({});
 
   const detailsFetcher = useCallback(
-    () => (brokerId ? getBrokerDetails(brokerId) : Promise.resolve(null)),
+    () =>
+      brokerId
+        ? isOrg
+          ? getOrganisationDetails(brokerId)
+          : getBrokerDetails(brokerId)
+        : Promise.resolve(null),
+    [brokerId, isOrg],
+  );
+  const { data: rawDetails, loading: detailsLoading } = useFetch(
+    detailsFetcher,
     [brokerId],
   );
-  const {data: rawDetails, loading: detailsLoading} = useFetch(detailsFetcher, [
-    brokerId,
-  ]);
 
   // The web's broker-property-search page lists broker searches via
   // /get-agent-searches (it accepts any user id), so we match that here.
@@ -74,37 +89,10 @@ export const BrokerDetailsScreen = ({
         : Promise.resolve(null),
     [brokerId, range],
   );
-  const {data: rawSearches, loading: searchesLoading} = useFetch(
+  const { data: rawSearches, loading: searchesLoading } = useFetch(
     searchesFetcher,
     [brokerId, range],
   );
-
-  const broker = useMemo(() => {
-    const d = unwrap(rawDetails) ?? {};
-    if (__DEV__ && rawDetails) {
-      console.log(
-        '[BrokerDetails] getBrokerDetails:',
-        JSON.stringify(rawDetails)?.slice(0, 600),
-      );
-    }
-    const businessRaw =
-      d.revenue ??
-      d.business ??
-      d.totalRevenue ??
-      d.brokerRevenue ??
-      d.brokerRevenueResults ??
-      0;
-    return {
-      name: d.name ?? route.params?.name ?? 'Broker',
-      email: d.email ?? '',
-      status: String(d.status ?? '').toUpperCase(),
-      avatar: d.signedUrl as string | undefined,
-      createdAt: fmtDate(d.createdAt),
-      lastActivity: fmtDate(d.lastLogin),
-      searchCount: d.totalSearches ?? d.searchCount ?? 0,
-      business: Number(businessRaw) || 0,
-    };
-  }, [rawDetails, route.params]);
 
   const searches = useMemo(() => {
     const raw = rawSearches as any;
@@ -120,9 +108,6 @@ export const BrokerDetailsScreen = ({
     }));
   }, [rawSearches]);
 
-  const initial = (broker.name || 'B').charAt(0).toUpperCase();
-  const st = statusMeta(broker.status);
-
   return (
     <ImageBackground source={gridBg} resizeMode="cover" style={styles.bg}>
       <StatusBar
@@ -134,73 +119,33 @@ export const BrokerDetailsScreen = ({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scroll,
-          {paddingTop: insets.top + scaleWidth(10)},
-          {paddingBottom: insets.bottom + scaleWidth(24)},
-        ]}>
+          { paddingTop: insets.top + scaleWidth(10) },
+          { paddingBottom: insets.bottom + scaleWidth(24) },
+        ]}
+      >
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.backBtn}
             activeOpacity={0.8}
-            onPress={() => navigation.goBack()}>
+            onPress={() => navigation.goBack()}
+          >
             <Image source={icChevron} style={styles.backIcon} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Broker Details</Text>
+          <Text style={styles.headerTitle}>
+            {isOrg ? 'Organization Searches' : 'Broker Details'}
+          </Text>
           <View style={styles.backBtnPlaceholder} />
         </View>
 
         {/* Profile / metrics card */}
         <View style={styles.card}>
-          {detailsLoading && !rawDetails ? (
-            <ActivityIndicator color={appColors.maroon} />
-          ) : (
-            <>
-              <View style={styles.profileRow}>
-                {broker.avatar ? (
-                  <Image source={{uri: broker.avatar}} style={styles.avatarImg} />
-                ) : (
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{initial}</Text>
-                  </View>
-                )}
-                <View style={styles.profileInfo}>
-                  <Text style={styles.name} numberOfLines={1}>
-                    {broker.name}
-                  </Text>
-                  <Text style={styles.email} numberOfLines={1}>
-                    {broker.email}
-                  </Text>
-                  {broker.status ? (
-                    <View style={[styles.statusPill, {backgroundColor: st.bg}]}>
-                      <View style={[styles.statusDot, {backgroundColor: st.color}]} />
-                      <Text style={[styles.statusText, {color: st.color}]}>
-                        {broker.status}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-              </View>
-
-              <View style={styles.metaGrid}>
-                <View style={styles.metaCell}>
-                  <Text style={styles.metaLabel}>Account Created</Text>
-                  <Text style={styles.metaValue}>{broker.createdAt}</Text>
-                </View>
-                <View style={styles.metaCell}>
-                  <Text style={styles.metaLabel}>Last Activity</Text>
-                  <Text style={styles.metaValue}>{broker.lastActivity}</Text>
-                </View>
-                <View style={styles.metaCell}>
-                  <Text style={styles.metaLabel}>Search Count</Text>
-                  <Text style={styles.metaValue}>{broker.searchCount}</Text>
-                </View>
-                <View style={styles.metaCell}>
-                  <Text style={styles.metaLabel}>Business</Text>
-                  <Text style={styles.metaValue}>${broker.business}</Text>
-                </View>
-              </View>
-            </>
-          )}
+          <UserDetailHeader
+            detail={unwrapDetail(rawDetails)}
+            loading={detailsLoading}
+            variant={isOrg ? 'org' : 'agent'}
+            fallbackName={route.params?.name}
+          />
         </View>
 
         {/* Properties searches */}
@@ -212,7 +157,7 @@ export const BrokerDetailsScreen = ({
           {searchesLoading && searches.length === 0 ? (
             <ActivityIndicator
               color={appColors.maroon}
-              style={{marginVertical: scaleWidth(20)}}
+              style={{ marginVertical: scaleWidth(20) }}
             />
           ) : searches.length === 0 ? (
             <Text style={styles.empty}>No records found.</Text>
@@ -228,8 +173,8 @@ export const BrokerDetailsScreen = ({
                     </Text>
                     <Text style={styles.searchWhen}>{s.when}</Text>
                   </View>
-                  <View style={[styles.searchPill, {backgroundColor: ss.bg}]}>
-                    <Text style={[styles.searchPillText, {color: ss.color}]}>
+                  <View style={[styles.searchPill, { backgroundColor: ss.bg }]}>
+                    <Text style={[styles.searchPillText, { color: ss.color }]}>
                       {s.status}
                     </Text>
                   </View>
@@ -247,7 +192,8 @@ export const BrokerDetailsScreen = ({
                           when: s.when,
                           searchId: s.searchId,
                         })
-                      }>
+                      }
+                    >
                       {row}
                     </TouchableOpacity>
                   ) : (
@@ -265,15 +211,15 @@ export const BrokerDetailsScreen = ({
 
 const shadow = {
   shadowColor: '#3d2014',
-  shadowOffset: {width: 0, height: 8},
+  shadowOffset: { width: 0, height: 8 },
   shadowOpacity: 0.08,
   shadowRadius: 16,
   elevation: 3,
 };
 
 const styles = StyleSheet.create({
-  bg: {flex: 1, backgroundColor: appColors.background},
-  scroll: {paddingHorizontal: scaleWidth(20)},
+  bg: { flex: 1, backgroundColor: appColors.background },
+  scroll: { paddingHorizontal: scaleWidth(20) },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -289,14 +235,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadow,
   },
-  backBtnPlaceholder: {width: scaleWidth(44), height: scaleWidth(44)},
+  backBtnPlaceholder: { width: scaleWidth(44), height: scaleWidth(44) },
   backIcon: {
     width: scaleWidth(17),
     height: scaleWidth(17),
     tintColor: appColors.coffeeDark,
-    transform: [{scaleX: -1}],
+    transform: [{ scaleX: -1 }],
   },
-  headerTitle: {...typography(700, 18, 'coffeeDark'), fontWeight: '700'},
+  headerTitle: { ...typography(700, 18, 'coffeeDark'), fontWeight: '700' },
   card: {
     backgroundColor: appColors.white,
     borderRadius: scaleWidth(18),
@@ -304,7 +250,7 @@ const styles = StyleSheet.create({
     marginBottom: scaleWidth(16),
     ...shadow,
   },
-  profileRow: {flexDirection: 'row', alignItems: 'center'},
+  profileRow: { flexDirection: 'row', alignItems: 'center' },
   avatar: {
     width: scaleWidth(60),
     height: scaleWidth(60),
@@ -318,10 +264,10 @@ const styles = StyleSheet.create({
     height: scaleWidth(60),
     borderRadius: scaleWidth(60),
   },
-  avatarText: {...typography(700, 24, 'white'), fontWeight: '700'},
-  profileInfo: {flex: 1, marginLeft: scaleWidth(14)},
-  name: {...typography(700, 18, 'coffeeDark'), fontWeight: '700'},
-  email: {...typography('regular', 13, 'maroon'), marginTop: scaleWidth(2)},
+  avatarText: { ...typography(700, 24, 'white'), fontWeight: '700' },
+  profileInfo: { flex: 1, marginLeft: scaleWidth(14) },
+  name: { ...typography(700, 18, 'coffeeDark'), fontWeight: '700' },
+  email: { ...typography('regular', 13, 'maroon'), marginTop: scaleWidth(2) },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -337,7 +283,7 @@ const styles = StyleSheet.create({
     borderRadius: scaleWidth(7),
     marginRight: scaleWidth(6),
   },
-  statusText: {...typography(600, 11, 'coffeeDark'), fontWeight: '600'},
+  statusText: { ...typography(600, 11, 'coffeeDark'), fontWeight: '600' },
   metaGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -346,8 +292,8 @@ const styles = StyleSheet.create({
     borderTopColor: '#F1EDEA',
     paddingTop: scaleWidth(16),
   },
-  metaCell: {width: '50%', marginBottom: scaleWidth(16)},
-  metaLabel: {...typography('regular', 12, 'gray')},
+  metaCell: { width: '50%', marginBottom: scaleWidth(16) },
+  metaLabel: { ...typography('regular', 12, 'gray') },
   metaValue: {
     ...typography(600, 15, 'coffeeDark'),
     fontWeight: '600',
@@ -358,7 +304,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginBottom: scaleWidth(10),
   },
-  filterRow: {marginBottom: scaleWidth(12)},
+  filterRow: { marginBottom: scaleWidth(12) },
   empty: {
     ...typography('regular', 14, 'gray'),
     textAlign: 'center',
@@ -374,14 +320,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     width: scaleWidth(24),
   },
-  searchBody: {flex: 1, paddingRight: scaleWidth(10)},
-  searchAddr: {...typography(600, 14, 'coffeeDark'), fontWeight: '600'},
-  searchWhen: {...typography('regular', 12, 'gray'), marginTop: scaleWidth(3)},
+  searchBody: { flex: 1, paddingRight: scaleWidth(10) },
+  searchAddr: { ...typography(600, 14, 'coffeeDark'), fontWeight: '600' },
+  searchWhen: {
+    ...typography('regular', 12, 'gray'),
+    marginTop: scaleWidth(3),
+  },
   searchPill: {
     borderRadius: scaleWidth(20),
     paddingHorizontal: scaleWidth(10),
     paddingVertical: scaleWidth(5),
   },
-  searchPillText: {...typography(600, 11, 'coffeeDark'), fontWeight: '600'},
-  rowDivider: {height: 1, backgroundColor: '#F1EDEA'},
+  searchPillText: { ...typography(600, 11, 'coffeeDark'), fontWeight: '600' },
+  rowDivider: { height: 1, backgroundColor: '#F1EDEA' },
 });

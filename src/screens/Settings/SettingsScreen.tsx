@@ -24,6 +24,7 @@ import {logoutThunk} from '../../thunks';
 import {useDrawer} from '../../context/DrawerContext';
 import {ConfirmModal} from '../../components/ConfirmModal';
 import {Avatar} from '../../components/Avatar';
+import {PRIVACY_POLICY_URL, TERMS_URL} from '../../static';
 import {useFetch} from '../../hooks';
 import {
   fetchEmailPreference,
@@ -39,6 +40,7 @@ const icKey = require('../../assets/images/ic-key.png');
 const icBell = require('../../assets/images/ic-bell.png');
 const icMail = require('../../assets/images/ic-mail.png');
 const icShield = require('../../assets/images/ic-shield.png');
+const icList = require('../../assets/images/ic-list.png');
 const icLogout = require('../../assets/images/ic-logout.png');
 
 const Toggle = ({
@@ -228,6 +230,14 @@ export const SettingsScreen = () => {
               onPress={() => navigation.navigate('AiGovernance')}
             />
           ) : null}
+          {isAdmin ? (
+            <NavRow
+              icon={icList}
+              label="NYC Data Updates"
+              showDivider
+              onPress={() => navigation.navigate('NycDataUpdates')}
+            />
+          ) : null}
           <NavRow
             icon={icKey}
             label="Change password"
@@ -282,7 +292,7 @@ export const SettingsScreen = () => {
             onPress={() =>
               navigation.navigate('WebPage', {
                 title: 'Privacy Policy',
-                url: 'https://titlemunke.com/privacy-policy',
+                url: PRIVACY_POLICY_URL,
               })
             }
           />
@@ -293,7 +303,7 @@ export const SettingsScreen = () => {
             onPress={() =>
               navigation.navigate('WebPage', {
                 title: 'Terms and Conditions',
-                url: 'https://titlemunke.com/terms-and-conditions',
+                url: TERMS_URL,
               })
             }
           />

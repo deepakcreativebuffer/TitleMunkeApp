@@ -1,4 +1,4 @@
-import {Platform} from 'react-native';
+import {Platform, ToastAndroid} from 'react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 
 // Best-effort extension/MIME detection so QuickLook / the share sheet pick the
@@ -18,6 +18,8 @@ const MIME: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   json: 'application/json',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
 export type LocalFile = {path: string; ext: string};
@@ -48,17 +50,26 @@ const buildFileName = (name: string | undefined, url: string, ext: string) => {
 // Download a remote file into the app's cache under a real, readable filename
 // (NOT a random "blob…" name) and return the local path. Throws on a non-2xx
 // response or timeout so callers can surface a clear error.
+// `subDir` keeps same-named files from different sources (e.g. "deed.pdf" in
+// two reports) from overwriting each other.
 export const downloadToCache = async (
   url: string,
   name?: string,
   fallbackExt = 'pdf',
+  subDir?: string,
 ): Promise<LocalFile> => {
   if (!url) {
     throw new Error('No file URL.');
   }
   const ext = extFrom(name) || extFrom(url) || fallbackExt;
   const fileName = buildFileName(name, url, ext);
-  const path = `${ReactNativeBlobUtil.fs.dirs.CacheDir}/${fileName}`;
+  const dir = subDir
+    ? `${ReactNativeBlobUtil.fs.dirs.CacheDir}/${subDir}`
+    : ReactNativeBlobUtil.fs.dirs.CacheDir;
+  if (subDir) {
+    await ReactNativeBlobUtil.fs.mkdir(dir).catch(() => {});
+  }
+  const path = `${dir}/${fileName}`;
 
   // Overwrite any previous copy so the download writes to this exact name.
   try {
@@ -109,6 +120,33 @@ export const shareLocalFile = ({path, ext}: LocalFile) => {
   } else {
     ReactNativeBlobUtil.android.actionViewIntent(path, MIME[ext] || '*/*');
   }
+};
+
+// "Download" a previously-downloaded file the way each platform expects:
+// - iOS: options sheet (Save to Files, AirDrop, Mail, …).
+// - Android 10+: copy into the public Downloads folder and confirm with a
+//   toast (a ZIP has no default viewer, so a view intent often finds no app).
+// - Older Android: fall back to the view intent.
+// Same modal caveat as previewLocalFile.
+export const saveLocalFile = async (file: LocalFile): Promise<void> => {
+  if (Platform.OS === 'ios') {
+    ReactNativeBlobUtil.ios.presentOptionsMenu(file.path);
+    return;
+  }
+  if (Number(Platform.Version) >= 29) {
+    const name = file.path.split('/').pop() || `download.${file.ext}`;
+    await ReactNativeBlobUtil.MediaCollection.copyToMediaStore(
+      {name, parentFolder: '', mimeType: MIME[file.ext] || '*/*'},
+      'Download',
+      file.path,
+    );
+    ToastAndroid.show(`Saved to Downloads: ${name}`, ToastAndroid.LONG);
+    return;
+  }
+  await ReactNativeBlobUtil.android.actionViewIntent(
+    file.path,
+    MIME[file.ext] || '*/*',
+  );
 };
 
 // CSV export: build the file and share it (no RN Modal is shown for these, so

@@ -18,12 +18,19 @@ import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {appColors, typography, scaleWidth} from '../../global';
 import {AppStackParamList} from '../../types';
 import {useDrawer} from '../../context/DrawerContext';
-import {useFetch} from '../../hooks';
+import {usePaginatedFetch} from '../../hooks';
 import {shareCsvInApp} from '../../utils/documents';
 import {ConfirmModal} from '../../components/ConfirmModal';
+import {RestoreButton} from '../../components/RestoreButton';
+import {
+  isDeletedStatus,
+  useDeleteRestoreUser,
+} from '../../hooks/useDeleteRestoreUser';
+import {useAppSelector} from '../../store';
+import {userProfileSelector} from '../../slices';
 import {
   listAdmins,
-  listOrganisations,
+  listOrganisationsPage,
   getBrokersWithSearchCount,
   getAgentListings,
   userBulkDelete,
@@ -36,6 +43,7 @@ const icCheckPlain = require('../../assets/images/ic-check-plain.png');
 const icDownload = require('../../assets/images/ic-download.png');
 const icTrash = require('../../assets/images/ic-trash.png');
 const icEdit = require('../../assets/images/ic-edit.png');
+const icPlus = require('../../assets/images/ic-user-check.png');
 
 type TabKey = 'admin' | 'organisation' | 'broker' | 'agent';
 const TABS: {key: TabKey; label: string}[] = [
@@ -74,8 +82,15 @@ const listFrom = (res: any): any[] =>
   res?.data ??
   (Array.isArray(res) ? res : []);
 
-const mapUsers = (res: any) =>
-  listFrom(res).map((u, i) => ({
+// One page of a list response (web: {items|updatedOrganisations|updatedBrokers,
+// nextToken}); an empty-string token means no more pages.
+const pageFrom = (res: any) => ({
+  items: listFrom(res),
+  nextToken: (res?.nextToken || res?.data?.nextToken || null) as string | null,
+});
+
+const mapUsers = (list: any[]) =>
+  list.map((u, i) => ({
     id: String(u.id ?? u.userId ?? i),
     name: u.name ?? u.agentName ?? '—',
     email: u.email ?? '—',
@@ -90,21 +105,48 @@ export const AdminUsersScreen = () => {
   const navigation =
     useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const [tab, setTab] = useState<TabKey>('admin');
+  const currentUserId = useAppSelector(userProfileSelector)?.sub;
 
-  const fetcher = useCallback(() => {
-    switch (tab) {
-      case 'admin':
-        return listAdmins();
-      case 'organisation':
-        return listOrganisations();
-      case 'broker':
-        return getBrokersWithSearchCount();
-      default:
-        return getAgentListings();
-    }
-  }, [tab]);
-  const {data, loading, reload} = useFetch(fetcher, [tab]);
-  const allRows = useMemo(() => (data ? mapUsers(data) : []), [data]);
+  // Cursor-paged like the web (Load More), so users past page 1 are reachable.
+  const fetchPage = useCallback(
+    (token: string | null) => {
+      const t = token ?? undefined;
+      switch (tab) {
+        case 'admin':
+          return listAdmins(t);
+        case 'organisation':
+          return listOrganisationsPage(token);
+        case 'broker':
+          return getBrokersWithSearchCount(t);
+        default:
+          return getAgentListings(t);
+      }
+    },
+    [tab],
+  );
+  const {
+    items: rawUsers,
+    loading,
+    loadingMore,
+    hasMore,
+    loadMore,
+    reload,
+  } = usePaginatedFetch(fetchPage, pageFrom, [tab]);
+  // De-dupe by id across pages (web keeps a Map by id).
+  const allRows = useMemo(() => {
+    const seen = new Set<string>();
+    return mapUsers(rawUsers).filter(u =>
+      seen.has(u.id) ? false : (seen.add(u.id), true),
+    );
+  }, [rawUsers]);
+  const tabLabel = TABS.find(t => t.key === tab)?.label ?? '';
+  const rowActions = useDeleteRestoreUser(reload);
+  // Web: deleted rows and your own admin row can't be (bulk) deleted.
+  const canSelect = useCallback(
+    (u: {id: string; status: string}) =>
+      !isDeletedStatus(u.status) && u.id !== currentUserId,
+    [currentUserId],
+  );
 
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [statusOpen, setStatusOpen] = useState(false);
@@ -294,6 +336,16 @@ export const AdminUsersScreen = () => {
             <Image source={icDownload} style={styles.toolIcon} />
             <Text style={styles.toolText}>Export CSV</Text>
           </TouchableOpacity>
+          {/* Web: Add Admin / Organization / Broker / Agent (AddAdminModal). */}
+          <TouchableOpacity
+            style={[styles.toolChip, styles.addChip]}
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('AddOrgUser', {kind: tab})}>
+            <Image source={icPlus} style={[styles.toolIcon, styles.addIcon]} />
+            <Text style={[styles.toolText, styles.addText]}>
+              Add {tabLabel}
+            </Text>
+          </TouchableOpacity>
         </ScrollView>
 
         {/* Selection bar */}
@@ -310,7 +362,14 @@ export const AdminUsersScreen = () => {
               <TouchableOpacity
                 activeOpacity={0.9}
                 style={styles.bulkDeleteBtn}
-                onPress={() => setPendingDelete(Array.from(selected))}>
+                onPress={() => {
+                  const ids = allRows
+                    .filter(r => selected.has(r.id) && canSelect(r))
+                    .map(r => r.id);
+                  if (ids.length) {
+                    setPendingDelete(ids);
+                  }
+                }}>
                 <Image source={icTrash} style={styles.bulkDeleteIcon} />
                 <Text style={styles.bulkDeleteText}>Delete</Text>
               </TouchableOpacity>
@@ -332,13 +391,20 @@ export const AdminUsersScreen = () => {
           rows.map((u, i) => {
             const isSel = selected.has(u.id);
             const sMeta = statusMeta(u.status);
+            const isDeleted = isDeletedStatus(u.status);
+            const isSelf = u.id === currentUserId;
             return (
               <View key={u.id} style={styles.card}>
                 <View style={styles.cardTop}>
                   <TouchableOpacity
                     activeOpacity={0.7}
+                    disabled={!canSelect(u)}
                     onPress={() => toggle(u.id)}
-                    style={[styles.checkbox, isSel && styles.checkboxOn]}>
+                    style={[
+                      styles.checkbox,
+                      isSel && styles.checkboxOn,
+                      !canSelect(u) && styles.checkboxDisabled,
+                    ]}>
                     {isSel ? <Text style={styles.checkMark}>✓</Text> : null}
                   </TouchableOpacity>
                   <View style={styles.avatar}>
@@ -374,7 +440,7 @@ export const AdminUsersScreen = () => {
                     )}
                   </View>
                   <View style={styles.actionIcons}>
-                    {canEdit ? (
+                    {canEdit && !isDeleted ? (
                       <TouchableOpacity
                         style={styles.actionIconBtn}
                         onPress={() =>
@@ -396,29 +462,62 @@ export const AdminUsersScreen = () => {
                         <Image source={icEdit} style={styles.actionEdit} />
                       </TouchableOpacity>
                     ) : null}
-                    <TouchableOpacity
-                      style={styles.actionIconBtn}
-                      onPress={() => setPendingDelete([u.id])}>
-                      <Image source={icTrash} style={styles.actionDelete} />
-                    </TouchableOpacity>
+                    {isDeleted ? (
+                      <RestoreButton
+                        onPress={() =>
+                          rowActions.askRestore(
+                            {id: u.id, email: u.email, name: u.name},
+                            tab,
+                          )
+                        }
+                      />
+                    ) : isSelf ? null : (
+                      <TouchableOpacity
+                        style={styles.actionIconBtn}
+                        onPress={() =>
+                          rowActions.askDelete(
+                            {id: u.id, email: u.email, name: u.name},
+                            tab,
+                          )
+                        }>
+                        <Image source={icTrash} style={styles.actionDelete} />
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </View>
               </View>
             );
           })
         )}
+
+        {/* Load more (web Load More / next page) */}
+        {hasMore && rows.length > 0 ? (
+          <TouchableOpacity
+            style={styles.moreBtn}
+            activeOpacity={0.85}
+            disabled={loadingMore}
+            onPress={loadMore}>
+            {loadingMore ? (
+              <ActivityIndicator color={appColors.maroon} />
+            ) : (
+              <Text style={styles.moreText}>Load more</Text>
+            )}
+          </TouchableOpacity>
+        ) : null}
       </ScrollView>
 
       <ConfirmModal
         visible={!!pendingDelete}
         title={`Delete ${pendingDelete?.length === 1 ? 'user' : `${pendingDelete?.length} users`}?`}
-        message="This action cannot be undone."
+        message="Deleted users can be restored later from the Deleted filter."
         confirmLabel="Delete"
         danger
         loading={deleting}
         onConfirm={confirmDelete}
         onCancel={() => (deleting ? null : setPendingDelete(null))}
       />
+
+      <ConfirmModal {...rowActions.modalProps} />
     </ImageBackground>
   );
 };
@@ -432,6 +531,22 @@ const shadow = {
 };
 
 const styles = StyleSheet.create({
+  addChip: {backgroundColor: appColors.maroon, borderColor: appColors.maroon},
+  addIcon: {tintColor: appColors.white},
+  addText: {color: appColors.white},
+  moreBtn: {
+    alignSelf: 'center',
+    marginTop: scaleWidth(14),
+    paddingHorizontal: scaleWidth(24),
+    height: scaleWidth(42),
+    minWidth: scaleWidth(130),
+    borderRadius: scaleWidth(12),
+    borderWidth: 1.2,
+    borderColor: appColors.maroon,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreText: {...typography(600, 14, 'maroon'), fontWeight: '600'},
   bg: {flex: 1, backgroundColor: appColors.background},
   scroll: {paddingHorizontal: scaleWidth(20)},
   header: {
@@ -622,6 +737,7 @@ const styles = StyleSheet.create({
     marginRight: scaleWidth(12),
   },
   checkboxOn: {backgroundColor: appColors.maroon},
+  checkboxDisabled: {opacity: 0.25},
   checkMark: {
     color: appColors.white,
     fontSize: scaleWidth(12),

@@ -1,7 +1,14 @@
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
-apply plugin: "com.google.gms.google-services"
+// Push (FCM) needs android/app/google-services.json from the Firebase console
+// (project titlemunke-718ac, Android package = applicationId below). Without
+// it the build still works and push is simply off (the JS side checks).
+if (file("google-services.json").exists()) {
+    apply plugin: "com.google.gms.google-services"
+} else {
+    logger.warn("google-services.json missing: Firebase push disabled for this Android build")
+}
 
 /**
  * This is the configuration block to customize your React Native Android app.

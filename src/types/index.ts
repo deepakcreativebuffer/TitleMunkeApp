@@ -4,6 +4,7 @@ export type {
   HomeStackParamList,
   HomeScreenProps,
   AgentFormParam,
+  NycLotParam,
 } from './navigation';
 export type {
   LoginRequest,

@@ -19,6 +19,8 @@ import {AppScreenProps} from '../../types';
 import {useAppSelector} from '../../store';
 import {userProfileSelector} from '../../slices';
 import {createAgent, updateAgentDetail} from '../../api/userAdmin.api';
+import {StatePicker} from '../../components/StatePicker';
+import {DEFAULT_STATE} from '../../utils/usStates';
 
 const gridBg = require('../../assets/images/grid-bg.png');
 const icChevron = require('../../assets/images/ic-chevron.png');
@@ -39,6 +41,8 @@ export const AddAgentScreen = ({
   const [name, setName] = useState(editing?.name ?? '');
   const [email, setEmail] = useState(editing?.email ?? '');
   const [searchLimit, setSearchLimit] = useState(editing?.searchLimit || '10');
+  // Web AddAgentByBrokerModal: State on invite only, defaults to New York.
+  const [state, setState] = useState(DEFAULT_STATE);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -67,6 +71,7 @@ export const AddAgentScreen = ({
           email: email.trim(),
           searchLimit: (Number(searchLimit) || searchLimit) as any,
           brokerId: brokerId as string,
+          state,
         });
       }
       navigation.goBack();
@@ -138,6 +143,13 @@ export const AddAgentScreen = ({
               // Email is the account identity — can't be changed when editing.
               editable={!saving && !isEdit}
             />
+
+            {!isEdit ? (
+              <>
+                <Text style={styles.label}>Select State</Text>
+                <StatePicker value={state} onChange={setState} disabled={saving} />
+              </>
+            ) : null}
 
             <Text style={styles.label}>Monthly Search Limit</Text>
             <View style={styles.chips}>

@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -10,19 +10,17 @@ import {
   StatusBar,
   ActivityIndicator,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {appColors, typography, scaleWidth} from '../../global';
-import {AppScreenProps} from '../../types';
-import {useDrawer} from '../../context/DrawerContext';
-import {NearbyProperty} from '../../data/nearbyProperties';
-import {RadiusSlider} from '../../components/RadiusSlider';
-import {useAppSelector} from '../../store';
-import {userProfileSelector, userRoleSelector} from '../../slices';
-import {
-  getNearbySearchProperties,
-  listSearchHistories,
-} from '../../api/userAdmin.api';
-import {geocodeMany, LatLng} from '../../api/geocode';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { appColors, typography, scaleWidth } from '../../global';
+import { AppScreenProps } from '../../types';
+import { useDrawer } from '../../context/DrawerContext';
+import { NearbyProperty } from '../../data/nearbyProperties';
+import { RadiusSlider } from '../../components/RadiusSlider';
+import { useAppSelector } from '../../store';
+import { userProfileSelector, userRoleSelector } from '../../slices';
+import { getNearbySearchProperties } from '../../api/userAdmin.api';
+import { fetchPaHistoryPage } from '../../utils/searchHistory';
+import { geocodeMany, LatLng } from '../../api/geocode';
 import {
   getCurrentLocation,
   requestLocationPermission,
@@ -36,7 +34,7 @@ const icPin = require('../../assets/images/ic-pin.png');
 const RADIUS_OPTIONS = [5, 10, 20, 50, 100];
 
 // Reference point for computing mock distances (Allentown / Lehigh Valley).
-const ORIGIN = {latitude: 40.6023, longitude: -75.4714};
+const ORIGIN = { latitude: 40.6023, longitude: -75.4714 };
 
 const haversineKm = (
   lat1: number,
@@ -56,9 +54,8 @@ const haversineKm = (
 
 // Distance from the search center, rounded to one decimal (KM).
 const distanceFrom = (center: LatLng, lat: number, lng: number): number =>
-  Math.round(
-    haversineKm(center.latitude, center.longitude, lat, lng) * 10,
-  ) / 10;
+  Math.round(haversineKm(center.latitude, center.longitude, lat, lng) * 10) /
+  10;
 
 // Map a raw property from /get-nearby-search-properties into a NearbyProperty.
 // The backend shape is read defensively (snake/camel case + nested variants).
@@ -87,8 +84,8 @@ const toNearbyProperty = (
     distance: distanceFrom(center, latitude, longitude),
     latitude,
     longitude,
-    ...(address ? {address} : {}),
-    ...(searchId ? {searchId} : {}),
+    ...(address ? { address } : {}),
+    ...(searchId ? { searchId } : {}),
   };
 };
 
@@ -96,7 +93,7 @@ export const NearbySearchScreen = ({
   navigation,
 }: AppScreenProps<'NearbySearch'>) => {
   const insets = useSafeAreaInsets();
-  const {openDrawer} = useDrawer();
+  const { openDrawer } = useDrawer();
   const profile = useAppSelector(userProfileSelector);
   const role = useAppSelector(userRoleSelector);
   const userId = profile?.sub;
@@ -119,16 +116,9 @@ export const NearbySearchScreen = ({
     let alive = true;
     (async () => {
       try {
-        const res: any = await listSearchHistories({
-          userType: role,
-          userId,
+        const { items } = await fetchPaHistoryPage(role, userId, {
           limit: 10,
         });
-        const items: any[] =
-          res?.data?.listSearchHistories?.items ??
-          res?.listSearchHistories?.items ??
-          res?.items ??
-          [];
         const candidates = items
           .map(it => ({
             address: it.address ?? it.searchAddress ?? '',
@@ -254,15 +244,17 @@ export const NearbySearchScreen = ({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scroll,
-          {paddingTop: insets.top + scaleWidth(10)},
-          {paddingBottom: insets.bottom + scaleWidth(110)},
-        ]}>
+          { paddingTop: insets.top + scaleWidth(10) },
+          { paddingBottom: insets.bottom + scaleWidth(110) },
+        ]}
+      >
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.iconBtn}
             activeOpacity={0.8}
-            onPress={openDrawer}>
+            onPress={openDrawer}
+          >
             <Image source={icMenu} style={styles.backIcon} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Nearby Search</Text>
@@ -279,7 +271,8 @@ export const NearbySearchScreen = ({
                 properties: results,
                 title: 'Nearby Properties',
               })
-            }>
+            }
+          >
             <Image source={icPin} style={styles.mapIcon} />
           </TouchableOpacity>
         </View>
@@ -300,7 +293,8 @@ export const NearbySearchScreen = ({
             activeOpacity={0.9}
             style={[styles.cta, loading && styles.ctaDisabled]}
             disabled={loading}
-            onPress={onFind}>
+            onPress={onFind}
+          >
             {loading ? (
               <ActivityIndicator color={appColors.white} />
             ) : (
@@ -352,7 +346,9 @@ export const NearbySearchScreen = ({
                     </Text>
                     {p.searchId ? (
                       <View style={styles.reportTag}>
-                        <Text style={styles.reportTagText}>Report available</Text>
+                        <Text style={styles.reportTagText}>
+                          Report available
+                        </Text>
                       </View>
                     ) : null}
                   </View>
@@ -369,7 +365,8 @@ export const NearbySearchScreen = ({
                       property: p,
                       title: p.addressName,
                     })
-                  }>
+                  }
+                >
                   <Image source={icPin} style={styles.viewMapIcon} />
                   <Text style={styles.viewMapText}>View on Map</Text>
                 </TouchableOpacity>
@@ -384,15 +381,15 @@ export const NearbySearchScreen = ({
 
 const shadow = {
   shadowColor: '#3d2014',
-  shadowOffset: {width: 0, height: 8},
+  shadowOffset: { width: 0, height: 8 },
   shadowOpacity: 0.08,
   shadowRadius: 16,
   elevation: 3,
 };
 
 const styles = StyleSheet.create({
-  bg: {flex: 1, backgroundColor: appColors.background},
-  scroll: {paddingHorizontal: scaleWidth(20)},
+  bg: { flex: 1, backgroundColor: appColors.background },
+  scroll: { paddingHorizontal: scaleWidth(20) },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -408,20 +405,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadow,
   },
-  iconBtnDisabled: {opacity: 0.5},
-  mapBtn: {backgroundColor: appColors.maroon},
+  iconBtnDisabled: { opacity: 0.5 },
+  mapBtn: { backgroundColor: appColors.maroon },
   backIcon: {
     width: scaleWidth(18),
     height: scaleWidth(18),
     tintColor: appColors.coffeeDark,
-    transform: [{scaleX: -1}],
+    transform: [{ scaleX: -1 }],
   },
   mapIcon: {
     width: scaleWidth(20),
     height: scaleWidth(20),
     tintColor: appColors.white,
   },
-  headerTitle: {...typography(700, 18, 'coffeeDark'), fontWeight: '700'},
+  headerTitle: { ...typography(700, 18, 'coffeeDark'), fontWeight: '700' },
   card: {
     backgroundColor: appColors.white,
     borderRadius: scaleWidth(18),
@@ -439,7 +436,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     fontWeight: '600',
   },
-  radiusValue: {...typography(700, 15, 'maroon'), fontWeight: '700'},
+  radiusValue: { ...typography(700, 15, 'maroon'), fontWeight: '700' },
   cta: {
     height: scaleWidth(52),
     borderRadius: scaleWidth(12),
@@ -449,15 +446,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: scaleWidth(18),
   },
-  ctaDisabled: {opacity: 0.75},
+  ctaDisabled: { opacity: 0.75 },
   ctaIcon: {
     width: scaleWidth(17),
     height: scaleWidth(17),
     tintColor: appColors.white,
     marginRight: scaleWidth(8),
   },
-  ctaText: {...typography(600, 16, 'white'), fontWeight: '600'},
-  center: {alignItems: 'center', marginTop: scaleWidth(40)},
+  ctaText: { ...typography(600, 16, 'white'), fontWeight: '600' },
+  center: { alignItems: 'center', marginTop: scaleWidth(40) },
   centerText: {
     ...typography(500, 13, 'gray'),
     fontWeight: '500',
@@ -476,7 +473,7 @@ const styles = StyleSheet.create({
     marginBottom: scaleWidth(12),
     ...shadow,
   },
-  propTop: {flexDirection: 'row', alignItems: 'center'},
+  propTop: { flexDirection: 'row', alignItems: 'center' },
   propIcon: {
     width: scaleWidth(40),
     height: scaleWidth(40),
@@ -491,8 +488,8 @@ const styles = StyleSheet.create({
     height: scaleWidth(18),
     tintColor: appColors.maroon,
   },
-  propInfo: {flex: 1},
-  propName: {...typography(700, 15, 'coffeeDark'), fontWeight: '700'},
+  propInfo: { flex: 1 },
+  propName: { ...typography(700, 15, 'coffeeDark'), fontWeight: '700' },
   propArea: {
     ...typography('regular', 13, 'gray'),
     marginTop: scaleWidth(2),
@@ -505,7 +502,11 @@ const styles = StyleSheet.create({
     paddingVertical: scaleWidth(3),
     marginTop: scaleWidth(6),
   },
-  reportTagText: {...typography(600, 10, 'success'), fontWeight: '700', letterSpacing: 0.3},
+  reportTagText: {
+    ...typography(600, 10, 'success'),
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
   propDistance: {
     ...typography(700, 13, 'maroon'),
     fontWeight: '700',
@@ -526,5 +527,5 @@ const styles = StyleSheet.create({
     tintColor: appColors.maroon,
     marginRight: scaleWidth(7),
   },
-  viewMapText: {...typography(600, 13, 'maroon'), fontWeight: '600'},
+  viewMapText: { ...typography(600, 13, 'maroon'), fontWeight: '600' },
 });

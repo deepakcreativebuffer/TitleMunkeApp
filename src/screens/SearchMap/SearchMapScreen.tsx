@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -15,11 +15,11 @@ import MapView, {
   PROVIDER_DEFAULT,
   Region,
 } from 'react-native-maps';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {appColors, typography, scaleWidth} from '../../global';
-import {AppScreenProps} from '../../types';
-import {geocodeMany, LatLng} from '../../api/geocode';
-import {LogoMarker} from '../../components/LogoMarker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { appColors, typography, scaleWidth } from '../../global';
+import { AppScreenProps, NycLotParam } from '../../types';
+import { geocodeMany, LatLng } from '../../api/geocode';
+import { LogoMarker } from '../../components/LogoMarker';
 
 const icChevron = require('../../assets/images/ic-chevron.png');
 
@@ -29,6 +29,7 @@ type Pin = {
   when: string;
   status: string;
   searchId?: string;
+  nyc?: NycLotParam;
 } & LatLng;
 
 // Allentown / Lehigh County, PA — fallback center when nothing is mapped yet.
@@ -40,10 +41,11 @@ const FALLBACK_REGION: Region = {
 };
 
 // Shared TitleMunke logo pin + this screen's report callout.
-const PinMarker = ({p, onOpen}: {p: Pin; onOpen: () => void}) => (
+const PinMarker = ({ p, onOpen }: { p: Pin; onOpen: () => void }) => (
   <LogoMarker
-    coordinate={{latitude: p.latitude, longitude: p.longitude}}
-    onPress={onOpen}>
+    coordinate={{ latitude: p.latitude, longitude: p.longitude }}
+    onPress={onOpen}
+  >
     <Callout onPress={onOpen}>
       <View style={styles.callout}>
         <Text style={styles.calloutTitle} numberOfLines={2}>
@@ -74,7 +76,10 @@ export const SearchMapScreen = ({
       const withCoords: Pin[] = [];
       const needGeo: typeof items = [];
       items.forEach(it => {
-        if (typeof it.latitude === 'number' && typeof it.longitude === 'number') {
+        if (
+          typeof it.latitude === 'number' &&
+          typeof it.longitude === 'number'
+        ) {
           withCoords.push({
             ...it,
             latitude: it.latitude,
@@ -117,9 +122,9 @@ export const SearchMapScreen = ({
   useEffect(() => {
     if (pins.length > 1 && mapRef.current) {
       mapRef.current.fitToCoordinates(
-        pins.map(p => ({latitude: p.latitude, longitude: p.longitude})),
+        pins.map(p => ({ latitude: p.latitude, longitude: p.longitude })),
         {
-          edgePadding: {top: 140, right: 80, bottom: 120, left: 80},
+          edgePadding: { top: 140, right: 80, bottom: 120, left: 80 },
           animated: true,
         },
       );
@@ -127,11 +132,13 @@ export const SearchMapScreen = ({
   }, [pins]);
 
   const openReport = (p: Pin) =>
-    navigation.navigate('PropertyReport', {
-      address: p.address,
-      when: p.when,
-      searchId: p.searchId,
-    });
+    p.nyc
+      ? navigation.navigate('NycProperty', p.nyc)
+      : navigation.navigate('PropertyReport', {
+          address: p.address,
+          when: p.when,
+          searchId: p.searchId,
+        });
 
   return (
     <View style={styles.root}>
@@ -139,19 +146,23 @@ export const SearchMapScreen = ({
       <MapView
         ref={mapRef}
         style={StyleSheet.absoluteFill}
-        provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : PROVIDER_DEFAULT}
-        initialRegion={initialRegion}>
+        provider={
+          Platform.OS === 'android' ? PROVIDER_GOOGLE : PROVIDER_DEFAULT
+        }
+        initialRegion={initialRegion}
+      >
         {pins.map(p => (
           <PinMarker key={p.id} p={p} onOpen={() => openReport(p)} />
         ))}
       </MapView>
 
       {/* Header overlay */}
-      <View style={[styles.header, {paddingTop: insets.top + scaleWidth(8)}]}>
+      <View style={[styles.header, { paddingTop: insets.top + scaleWidth(8) }]}>
         <TouchableOpacity
           style={styles.backBtn}
           activeOpacity={0.8}
-          onPress={() => navigation.goBack()}>
+          onPress={() => navigation.goBack()}
+        >
           <Image source={icChevron} style={styles.backIcon} />
         </TouchableOpacity>
         <View style={styles.titleWrap}>
@@ -186,14 +197,14 @@ export const SearchMapScreen = ({
 
 const shadow = {
   shadowColor: '#3d2014',
-  shadowOffset: {width: 0, height: 6},
+  shadowOffset: { width: 0, height: 6 },
   shadowOpacity: 0.12,
   shadowRadius: 12,
   elevation: 4,
 };
 
 const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: appColors.background},
+  root: { flex: 1, backgroundColor: appColors.background },
   header: {
     position: 'absolute',
     top: 0,
@@ -218,9 +229,9 @@ const styles = StyleSheet.create({
     width: scaleWidth(18),
     height: scaleWidth(18),
     tintColor: appColors.coffeeDark,
-    transform: [{scaleX: -1}],
+    transform: [{ scaleX: -1 }],
   },
-  headerSpacer: {width: scaleWidth(44), height: scaleWidth(44)},
+  headerSpacer: { width: scaleWidth(44), height: scaleWidth(44) },
   titleWrap: {
     flex: 1,
     alignItems: 'center',
@@ -230,10 +241,10 @@ const styles = StyleSheet.create({
     borderRadius: scaleWidth(12),
     ...shadow,
   },
-  title: {...typography(700, 16, 'coffeeDark'), fontWeight: '700'},
-  subtitle: {...typography('regular', 11, 'gray'), marginTop: scaleWidth(2)},
-  callout: {width: scaleWidth(200), padding: scaleWidth(4)},
-  calloutTitle: {...typography(700, 13, 'coffeeDark'), fontWeight: '700'},
+  title: { ...typography(700, 16, 'coffeeDark'), fontWeight: '700' },
+  subtitle: { ...typography('regular', 11, 'gray'), marginTop: scaleWidth(2) },
+  callout: { width: scaleWidth(200), padding: scaleWidth(4) },
+  calloutTitle: { ...typography(700, 13, 'coffeeDark'), fontWeight: '700' },
   calloutWhen: {
     ...typography('regular', 11, 'gray'),
     marginTop: scaleWidth(3),
@@ -274,5 +285,5 @@ const styles = StyleSheet.create({
     borderRadius: scaleWidth(12),
     ...shadow,
   },
-  emptyText: {...typography(500, 13, 'coffeeDark'), fontWeight: '500'},
+  emptyText: { ...typography(500, 13, 'coffeeDark'), fontWeight: '500' },
 });

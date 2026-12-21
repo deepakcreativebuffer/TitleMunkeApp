@@ -6,6 +6,7 @@ import {
   Image,
   TextInput,
   TouchableOpacity,
+  ActivityIndicator,
 } from 'react-native';
 import {useFocusEffect, useNavigation} from '@react-navigation/native';
 import {NativeStackNavigationProp} from '@react-navigation/native-stack';
@@ -14,12 +15,13 @@ import {AppStackParamList} from '../types';
 import {useAppDispatch, useAppSelector} from '../store';
 import {currentSearchSelector} from '../slices';
 import {startSearch} from '../thunks';
+import {useAddressSuggestions} from '../hooks';
 import {
-  searchAddresses,
   hitAddress,
-  algoliaEnabled,
   AddressHit,
-} from '../api/algolia';
+} from '../api/address.api';
+import {ExplorePlanLimitModal, PlanLimitNotice} from './ExplorePlanLimitModal';
+import {usePlanLimit} from '../hooks/usePlanLimit';
 
 const icPin = require('../assets/images/ic-pin.png');
 const icSearch = require('../assets/images/ic-search.png');
@@ -44,9 +46,20 @@ export const SearchCard = () => {
   const [error, setError] = useState<string | null>(null);
   const searching = search.status === 'IN_PROGRESS';
 
-  const [suggestions, setSuggestions] = useState<AddressHit[]>([]);
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Explore Plan: 1 free search, then search is disabled + upgrade modal (web).
+  const plan = usePlanLimit();
+  const [limitSignal, setLimitSignal] = useState(0);
+  const locked = searching || plan.searchDisabled;
+
+  // ---- Address autocomplete (POST /property-address-suggestion) ----
+  const {
+    suggestions,
+    showSuggestions,
+    setShowSuggestions,
+    loading: suggestLoading,
+    onQueryChange,
+    clear: clearSuggestions,
+  } = useAddressSuggestions();
 
   // Reset the address input + confirm checkbox so the card is ready for the
   // next search. Called both when a running search finishes (live transition)
@@ -54,10 +67,9 @@ export const SearchCard = () => {
   const resetForm = useCallback(() => {
     setAddress('');
     setConfirmed(false);
-    setSuggestions([]);
-    setShowSuggestions(false);
+    clearSuggestions();
     setError(null);
-  }, []);
+  }, [clearSuggestions]);
 
   // 1) Live case: the search finishes while this card is mounted/visible.
   const prevStatusRef = useRef(search.status);
@@ -79,30 +91,28 @@ export const SearchCard = () => {
     }, [search.status, resetForm]),
   );
 
-  const onChangeAddress = useCallback((t: string) => {
-    setAddress(t);
-    setShowSuggestions(true);
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-    }
-    if (!algoliaEnabled || !t.trim()) {
-      setSuggestions([]);
-      return;
-    }
-    debounceRef.current = setTimeout(async () => {
-      const hits = await searchAddresses(t);
-      setSuggestions(hits);
-    }, 300);
-  }, []);
+  const onChangeAddress = useCallback(
+    (t: string) => {
+      setAddress(t);
+      onQueryChange(t);
+    },
+    [onQueryChange],
+  );
 
-  const onSelectSuggestion = useCallback((h: AddressHit) => {
-    setAddress(hitAddress(h));
-    setSuggestions([]);
-    setShowSuggestions(false);
-  }, []);
+  const onSelectSuggestion = useCallback(
+    (h: AddressHit) => {
+      setAddress(hitAddress(h));
+      clearSuggestions();
+    },
+    [clearSuggestions],
+  );
 
   const onSearch = useCallback(async () => {
     if (searching) {
+      return;
+    }
+    if (plan.searchDisabled) {
+      setLimitSignal(s => s + 1);
       return;
     }
     if (!address.trim()) {
@@ -124,12 +134,12 @@ export const SearchCard = () => {
     } catch (e) {
       setError(typeof e === 'string' ? e : 'Search failed to start.');
     }
-  }, [address, confirmed, searching, dispatch, nav]);
+  }, [address, confirmed, searching, plan.searchDisabled, dispatch, nav]);
 
   return (
     <View style={styles.searchCard}>
       <View style={styles.addressWrap}>
-        <View style={[styles.addressInput, searching && styles.disabledBox]}>
+        <View style={[styles.addressInput, locked && styles.disabledBox]}>
           <Image source={icPin} style={styles.pinIcon} />
           <TextInput
             style={styles.addressText}
@@ -137,14 +147,21 @@ export const SearchCard = () => {
             onChangeText={onChangeAddress}
             onFocus={() => setShowSuggestions(true)}
             autoCorrect={false}
-            editable={!searching}
+            editable={!locked}
             placeholder="Enter address here..."
             placeholderTextColor="rgba(142, 35, 35, 0.55)"
           />
+          {suggestLoading ? (
+            <ActivityIndicator
+              size="small"
+              color={appColors.maroon}
+              style={styles.suggestSpinner}
+            />
+          ) : null}
           <TouchableOpacity
-            style={[styles.inlineSearchBtn, searching && styles.searchBtnDisabled]}
+            style={[styles.inlineSearchBtn, locked && styles.searchBtnDisabled]}
             activeOpacity={0.85}
-            disabled={searching}
+            disabled={locked}
             onPress={onSearch}>
             <Image source={icSearch} style={styles.inlineSearchIcon} />
           </TouchableOpacity>
@@ -169,9 +186,9 @@ export const SearchCard = () => {
       <Text style={styles.formatHint}>Format: 123 Hill St</Text>
 
       <TouchableOpacity
-        style={[styles.confirmRow, searching && styles.disabledDim]}
+        style={[styles.confirmRow, locked && styles.disabledDim]}
         activeOpacity={0.8}
-        disabled={searching}
+        disabled={locked}
         onPress={() => setConfirmed(c => !c)}>
         <View style={[styles.checkbox, confirmed && styles.checkboxOn]}>
           {confirmed ? <Text style={styles.checkboxMark}>✓</Text> : null}
@@ -179,6 +196,9 @@ export const SearchCard = () => {
         <Text style={styles.confirmText}>I confirm the address is correct</Text>
       </TouchableOpacity>
 
+      {plan.searchDisabled && !searching ? (
+        <PlanLimitNotice onPress={() => setLimitSignal(s => s + 1)} />
+      ) : null}
       {error ? <Text style={styles.searchError}>{error}</Text> : null}
 
       {searching ? (
@@ -195,6 +215,12 @@ export const SearchCard = () => {
           </Text>
         </TouchableOpacity>
       ) : null}
+
+      <ExplorePlanLimitModal
+        screen="Search"
+        limitReached={plan.limitReached}
+        openSignal={limitSignal}
+      />
     </View>
   );
 };
@@ -224,6 +250,7 @@ const styles = StyleSheet.create({
     borderRadius: scaleWidth(12),
     paddingHorizontal: scaleWidth(14),
   },
+  suggestSpinner: {marginLeft: scaleWidth(6)},
   suggestBox: {
     position: 'absolute',
     top: scaleWidth(56),

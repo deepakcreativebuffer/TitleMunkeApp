@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -20,7 +20,16 @@ import { appColors, typography, scaleWidth } from '../../global';
 import { AppScreenProps } from '../../types';
 import { loginSchema, LoginSchemaType } from '../../schemas';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { loginThunk } from '../../thunks';
+import {
+  loginThunk,
+  completeNewPasswordThunk,
+  postLoginThunk,
+  LoginFailure,
+} from '../../thunks';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { resendConfirmationCode, confirmEmail } from '../../api/auth.api';
+import { AuthCodeSheet } from '../../components/AuthCodeSheet';
+import { NewPasswordSheet } from '../../components/NewPasswordSheet';
 import { registerFcmToken } from '../../services/fcm';
 import { connectMessagingSocket } from '../../services/messaging.ws';
 import {
@@ -37,13 +46,27 @@ const icEye = require('../../assets/images/ic-eye.png');
 const icCheck = require('../../assets/images/ic-check.png');
 const icChevron = require('../../assets/images/ic-chevron.png');
 
+// Soft lock countdown — same as the web, which keeps `loginLockExpiry` in
+// localStorage and disables the form until it runs out.
+const LOCK_KEY = 'loginLockExpiry';
+type SoftLock = { until: number };
+
+const fmtClock = (total: number) => {
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+};
+
 const FEATURES = [
   'Verified property network',
   'Flexible access plans',
   'Usage-based search',
 ];
 
-export const LoginScreen = ({ navigation }: AppScreenProps<'LoginScreen'>) => {
+export const LoginScreen = ({
+  navigation,
+  route,
+}: AppScreenProps<'LoginScreen'>) => {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const status = useAppSelector(authStatusSelector);
@@ -51,7 +74,7 @@ export const LoginScreen = ({ navigation }: AppScreenProps<'LoginScreen'>) => {
   const loading = status === 'loading';
   const [secure, setSecure] = useState(true);
 
-  const { control, handleSubmit, formState } = useForm<LoginSchemaType>({
+  const { control, handleSubmit, formState, getValues } = useForm<LoginSchemaType>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },
     mode: 'onTouched',
@@ -61,17 +84,121 @@ export const LoginScreen = ({ navigation }: AppScreenProps<'LoginScreen'>) => {
   // Clear any stale API error when leaving the screen.
   useEffect(() => () => void dispatch(clearAuthError()), [dispatch]);
 
-  const onSubmit = async (values: LoginSchemaType) => {
-    try {
-      await dispatch(loginThunk(values)).unwrap();
+  // ---- Lockout / verification state ----
+  const [warning, setWarning] = useState<string | null>(null); // 4th attempt
+  const [notice, setNotice] = useState<string | null>(null); // success info
+  const [lock, setLock] = useState<SoftLock | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [sheet, setSheet] = useState<
+    | null
+    | { kind: 'verify'; email: string }
+    | { kind: 'password'; email: string; session: string }
+  >(null);
+
+  // Restore a running soft lock after an app restart.
+  useEffect(() => {
+    AsyncStorage.getItem(LOCK_KEY)
+      .then(raw => {
+        const saved: SoftLock | null = raw ? JSON.parse(raw) : null;
+        if (saved && saved.until > Date.now()) {
+          setLock(saved);
+        } else if (raw) {
+          AsyncStorage.removeItem(LOCK_KEY).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const clearLock = useCallback(() => {
+    setLock(null);
+    AsyncStorage.removeItem(LOCK_KEY).catch(() => {});
+  }, []);
+
+  // Tick the countdown; unlock automatically when it ends.
+  useEffect(() => {
+    if (!lock) {
+      return;
+    }
+    const t = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      if (n >= lock.until) {
+        clearLock();
+        setNotice('Lock expired. You can try logging in again.');
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [lock, clearLock]);
+
+  const lockedNow = !!lock && lock.until > now;
+
+  // Back from AccountLocked after verify-unlock (web: toast + close dialog).
+  const unlocked = route.params?.unlocked;
+  useEffect(() => {
+    if (unlocked) {
+      clearLock();
+      setWarning(null);
+      setNotice('Verification successful. You can log in now.');
+      navigation.setParams({ unlocked: undefined });
+    }
+  }, [unlocked, clearLock, navigation]);
+  const lockSeconds = lockedNow ? Math.max(0, Math.round((lock!.until - now) / 1000)) : 0;
+
+  // Enter the app (shared by every successful path).
+  const enterApp = useCallback(
+    (firstLogin = false) => {
+      clearLock();
       // Register this device with the backend so it can push notifications.
       // Fire-and-forget: it must not delay or block entering the app.
       void registerFcmToken();
       // Open the realtime messaging socket now that we have a valid token.
       connectMessagingSocket();
+      // Web post-login hooks (audit log + status / invited-user activation).
+      void dispatch(postLoginThunk({ firstLogin }));
       navigation.reset({ index: 0, routes: [{ name: 'TabNavigator' }] });
-    } catch {
-      // Rejection message is surfaced via the `apiError` selector.
+    },
+    [clearLock, dispatch, navigation],
+  );
+
+  const onSubmit = async (values: LoginSchemaType) => {
+    if (lockedNow) {
+      return;
+    }
+    setWarning(null);
+    setNotice(null);
+    try {
+      await dispatch(loginThunk(values)).unwrap();
+      enterApp();
+    } catch (e) {
+      const f = e as Partial<LoginFailure>;
+      const email = values.email.trim();
+      switch (f?.kind) {
+        case 'warning':
+          setWarning(f.message ?? null);
+          break;
+        case 'soft_lock': {
+          const saved = { until: Date.now() + (f.remainingSeconds ?? 900) * 1000 };
+          setLock(saved);
+          setNow(Date.now());
+          AsyncStorage.setItem(LOCK_KEY, JSON.stringify(saved)).catch(() => {});
+          break;
+        }
+        case 'hard_lock':
+          // Web: "Account Locked" dialog → app: dedicated screen.
+          navigation.navigate('AccountLocked', { email });
+          break;
+        case 'not_confirmed':
+          setSheet({ kind: 'verify', email });
+          break;
+        case 'new_password':
+          if (f.session) {
+            setSheet({ kind: 'password', email, session: f.session });
+          }
+          break;
+        default:
+          // Plain errors are shown via the `apiError` banner.
+          break;
+      }
     }
   };
 
@@ -132,7 +259,7 @@ export const LoginScreen = ({ navigation }: AppScreenProps<'LoginScreen'>) => {
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoCorrect={false}
-                    editable={!loading}
+                    editable={!loading && !lockedNow}
                     placeholder="you@example.com"
                     placeholderTextColor={appColors.gray}
                   />
@@ -166,7 +293,7 @@ export const LoginScreen = ({ navigation }: AppScreenProps<'LoginScreen'>) => {
                     secureTextEntry={secure}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    editable={!loading}
+                    editable={!loading && !lockedNow}
                     placeholder="Enter your password"
                     placeholderTextColor={appColors.gray}
                   />
@@ -190,16 +317,34 @@ export const LoginScreen = ({ navigation }: AppScreenProps<'LoginScreen'>) => {
               <Text style={styles.forgot}>Forgot Password?</Text>
             </TouchableOpacity>
 
-            {apiError ? (
+            {lockedNow ? (
+              <View style={styles.banner}>
+                <Text style={styles.bannerText}>
+                  Account locked. Try again in{' '}
+                  <Text style={styles.bannerStrong}>{fmtClock(lockSeconds)}</Text>
+                </Text>
+              </View>
+            ) : warning ? (
+              <View style={[styles.banner, styles.bannerWarn]}>
+                <Text style={[styles.bannerText, styles.bannerWarnText]}>{warning}</Text>
+              </View>
+            ) : apiError ? (
               <View style={styles.banner}>
                 <Text style={styles.bannerText}>{apiError}</Text>
+              </View>
+            ) : notice ? (
+              <View style={[styles.banner, styles.bannerOk]}>
+                <Text style={[styles.bannerText, styles.bannerOkText]}>{notice}</Text>
               </View>
             ) : null}
 
             <TouchableOpacity
               activeOpacity={0.9}
-              style={[styles.loginBtn, loading && styles.loginBtnDisabled]}
-              disabled={loading}
+              style={[
+                styles.loginBtn,
+                (loading || lockedNow) && styles.loginBtnDisabled,
+              ]}
+              disabled={loading || lockedNow}
               onPress={handleSubmit(onSubmit)}
             >
               {loading ? (
@@ -224,6 +369,45 @@ export const LoginScreen = ({ navigation }: AppScreenProps<'LoginScreen'>) => {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* E-mail never confirmed: send a code, confirm, then log in again. */}
+      <AuthCodeSheet
+        visible={sheet?.kind === 'verify'}
+        title="Verify your email"
+        message="Your email address isn't confirmed yet. Enter the code we email you to finish signing in."
+        email={sheet?.email ?? ''}
+        verifyLabel="Verify & log in"
+        sendOnOpen
+        onSend={() => resendConfirmationCode(sheet!.email)}
+        onVerify={async code => {
+          await confirmEmail(sheet!.email, code);
+          setSheet(null);
+          // Same as the web: retry the login with the entered credentials.
+          setTimeout(() => handleSubmit(onSubmit)(), 350);
+        }}
+        onClose={() => setSheet(null)}
+      />
+
+      {/* Invited user: replace the temporary password. */}
+      <NewPasswordSheet
+        visible={sheet?.kind === 'password'}
+        email={sheet?.email ?? getValues('email')}
+        onSubmit={async newPassword => {
+          if (sheet?.kind !== 'password') {
+            return;
+          }
+          await dispatch(
+            completeNewPasswordThunk({
+              email: sheet.email,
+              session: sheet.session,
+              newPassword,
+            }),
+          ).unwrap();
+          setSheet(null);
+          setTimeout(() => enterApp(true), 350);
+        }}
+        onClose={() => setSheet(null)}
+      />
     </ImageBackground>
   );
 };
@@ -323,6 +507,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: scaleWidth(12),
     marginBottom: scaleWidth(14),
   },
+  bannerStrong: { fontWeight: '700' },
+  bannerWarn: { backgroundColor: '#FFF9EB', borderWidth: 1, borderColor: '#FFEBAA' },
+  bannerWarnText: { color: '#8F6B00' },
+  bannerOk: { backgroundColor: 'rgba(30,135,75,0.10)' },
+  bannerOkText: { color: appColors.success },
   bannerText: {
     ...typography(500, 13, 'error'),
     fontWeight: '500',

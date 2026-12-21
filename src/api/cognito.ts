@@ -1,11 +1,10 @@
 import axios from 'axios';
-import {API_BASE_URL} from '../static';
+import {API_BASE_URL, ENV} from '../static';
 
-// Region is fixed for this project's Cognito pool.
-const COGNITO_URL = 'https://cognito-idp.us-east-1.amazonaws.com/';
+const COGNITO_URL = `https://cognito-idp.${ENV.cognitoRegion}.amazonaws.com/`;
 // App client id (same as the web's aws_user_pools_web_client_id) — needed for
 // the logged-out forgot-password confirmation.
-export const COGNITO_CLIENT_ID = '39rcm9veqfhbm00j3ljbbpatsf';
+export const COGNITO_CLIENT_ID = ENV.cognitoClientId;
 
 // Confirm a password reset with the emailed code (Cognito ConfirmForgotPassword).
 export const cognitoConfirmForgotPassword = async (
@@ -65,6 +64,56 @@ export const refreshCognitoTokens = async (
   } catch {
     return null;
   }
+};
+
+const cognitoCall = async <T>(target: string, body: unknown): Promise<T> => {
+  try {
+    const res = await axios.post(COGNITO_URL, body, {
+      headers: {
+        'Content-Type': 'application/x-amz-json-1.1',
+        'X-Amz-Target': `AWSCognitoIdentityProviderService.${target}`,
+      },
+      timeout: 20000,
+    });
+    return res.data as T;
+  } catch (e: any) {
+    // Cognito errors: {__type, message}
+    throw new Error(e?.response?.data?.message || e?.message || 'Sign-in failed.');
+  }
+};
+
+export interface CognitoInitiateResult {
+  ChallengeName?: string;
+  Session?: string;
+  AuthenticationResult?: CognitoAuthResult & {RefreshToken?: string};
+}
+
+// USER_PASSWORD_AUTH sign-in, used only when the backend /login succeeds but
+// returns no tokens: that means Cognito answered with a challenge (e.g. an
+// invited user's NEW_PASSWORD_REQUIRED), which /login doesn't pass back.
+export const cognitoPasswordAuth = (email: string, password: string) =>
+  cognitoCall<CognitoInitiateResult>('InitiateAuth', {
+    AuthFlow: 'USER_PASSWORD_AUTH',
+    ClientId: COGNITO_CLIENT_ID,
+    AuthParameters: {USERNAME: email, PASSWORD: password},
+  });
+
+// Answer NEW_PASSWORD_REQUIRED (web: Amplify confirmSignIn({challengeResponse})).
+export const cognitoCompleteNewPassword = async (
+  email: string,
+  session: string,
+  newPassword: string,
+) => {
+  const res = await cognitoCall<CognitoInitiateResult>('RespondToAuthChallenge', {
+    ChallengeName: 'NEW_PASSWORD_REQUIRED',
+    ClientId: COGNITO_CLIENT_ID,
+    Session: session,
+    ChallengeResponses: {USERNAME: email, NEW_PASSWORD: newPassword},
+  });
+  if (!res.AuthenticationResult?.IdToken) {
+    throw new Error('Could not complete sign-in. Please log in again.');
+  }
+  return res.AuthenticationResult;
 };
 
 // Revoke the Cognito session server-side (best-effort).

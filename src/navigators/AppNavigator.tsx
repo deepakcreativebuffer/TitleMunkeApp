@@ -46,6 +46,10 @@ export const AppNavigator = () => (
       name="ForgotPassword"
       component={Screens.ForgotPasswordScreen}
     />
+    <Stack.Screen
+      name="AccountLocked"
+      component={Screens.AccountLockedScreen}
+    />
     <Stack.Screen name="TabNavigator" component={TabNavigator} />
     <Stack.Screen
       name="PropertyReport"
@@ -56,6 +60,27 @@ export const AppNavigator = () => (
       component={Screens.SearchProgressScreen}
     />
     <Stack.Screen name="SearchMap" component={SearchMapScreen} />
+    <Stack.Screen
+      name="NycSearchResults"
+      component={Screens.NycSearchResultsScreen}
+    />
+    <Stack.Screen name="NycProperty" component={Screens.NycPropertyScreen} />
+    <Stack.Screen
+      name="AdvancedSearch"
+      component={Screens.AdvancedSearchScreen}
+    />
+    <Stack.Screen
+      name="BusinessList"
+      component={Screens.BusinessListScreen}
+    />
+    <Stack.Screen
+      name="FlaggedProperties"
+      component={Screens.FlaggedPropertiesScreen}
+    />
+    <Stack.Screen
+      name="NycDataUpdates"
+      component={Screens.NycDataUpdatesScreen}
+    />
     <Stack.Screen
       name="NearbySearch"
       component={Screens.NearbySearchScreen}

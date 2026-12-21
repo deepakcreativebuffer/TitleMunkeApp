@@ -1,4 +1,10 @@
-import React, {useState, useCallback, useMemo, useEffect, useRef} from 'react';
+import React, {
+  useState,
+  useCallback,
+  useMemo,
+  useEffect,
+  useRef,
+} from 'react';
 import {
   View,
   Text,
@@ -9,20 +15,34 @@ import {
   ScrollView,
   StatusBar,
   ActivityIndicator,
+  Alert,
+  Linking,
 } from 'react-native';
-import {CurrentUserAvatar} from '../../components/CurrentUserAvatar';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {useNavigation} from '@react-navigation/native';
-import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
-import {appColors, typography, scaleWidth} from '../../global';
-import {useDrawer} from '../../context/DrawerContext';
-import {useAppSelector} from '../../store';
-import {userProfileSelector} from '../../slices';
-import {useFetch} from '../../hooks';
-import {ConfirmModal} from '../../components/ConfirmModal';
-import {AppStackParamList} from '../../types';
+import { ENV } from '../../config/env';
+import { CurrentUserAvatar } from '../../components/CurrentUserAvatar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { appColors, typography, scaleWidth } from '../../global';
+import { useDrawer } from '../../context/DrawerContext';
+import { useAppSelector } from '../../store';
+import { userProfileSelector } from '../../slices';
+import { useFetch } from '../../hooks';
+import { ConfirmModal } from '../../components/ConfirmModal';
+import {
+  BulkUploadSheet,
+  useBulkUpload,
+} from '../../components/BulkUploadSheet';
+import { RestoreButton } from '../../components/RestoreButton';
+import {
+  isDeletedStatus,
+  useDeleteRestoreUser,
+} from '../../hooks/useDeleteRestoreUser';
+import { shareCsvInApp } from '../../utils/documents';
+import { AppStackParamList } from '../../types';
 import {
   getBrokerAgentDetails,
+  getBrokerDetails,
   userBulkDelete,
   reinviteUser,
 } from '../../api/userAdmin.api';
@@ -49,9 +69,6 @@ type Agent = {
 };
 
 const mapAgents = (res: any): Agent[] => {
-  if (__DEV__) {
-    console.log('[Agents] raw response:', JSON.stringify(res)?.slice(0, 600));
-  }
   const list: any[] =
     (Array.isArray(res) ? res : null) ??
     res?.items ??
@@ -64,7 +81,9 @@ const mapAgents = (res: any): Agent[] => {
     name: a.name ?? a.agentName ?? a.fullName ?? '—',
     email: a.email ?? '',
     searchLimit: String(a.searchLimit ?? '10'),
-    searches: Number(a.totalSearches ?? a.searchCount ?? a.searchesThisMonth ?? 0),
+    searches: Number(
+      a.totalSearches ?? a.searchCount ?? a.searchesThisMonth ?? 0,
+    ),
     lastLogin: a.lastLogin
       ? new Date(a.lastLogin).toLocaleString('en-US', {
           month: 'short',
@@ -79,22 +98,36 @@ const mapAgents = (res: any): Agent[] => {
 
 // Status filter options (map to the agent `status` values).
 const STATUS_OPTIONS = [
-  {label: 'All Status', value: 'ALL'},
-  {label: 'Active', value: 'ACTIVE'},
-  {label: 'Unconfirmed', value: 'UNCONFIRMED'},
-  {label: 'Deleted', value: 'DELETED'},
+  { label: 'All Status', value: 'ALL' },
+  { label: 'Active', value: 'ACTIVE' },
+  { label: 'Unconfirmed', value: 'UNCONFIRMED' },
+  { label: 'Deleted', value: 'DELETED' },
 ];
 
-const agentStatusMeta = (status: string): {label: string; bg: string; color: string} => {
+const agentStatusMeta = (
+  status: string,
+): { label: string; bg: string; color: string } => {
   const s = status.toUpperCase();
   if (s === 'ACTIVE') {
-    return {label: 'Active', bg: 'rgba(30,135,75,0.12)', color: appColors.success};
+    return {
+      label: 'Active',
+      bg: 'rgba(30,135,75,0.12)',
+      color: appColors.success,
+    };
   }
   if (s === 'DELETED') {
-    return {label: 'Deleted', bg: 'rgba(193,52,52,0.12)', color: appColors.error};
+    return {
+      label: 'Deleted',
+      bg: 'rgba(193,52,52,0.12)',
+      color: appColors.error,
+    };
   }
   if (s === 'UNCONFIRMED') {
-    return {label: 'Unconfirmed', bg: 'rgba(169,130,28,0.15)', color: appColors.warning};
+    return {
+      label: 'Unconfirmed',
+      bg: 'rgba(169,130,28,0.15)',
+      color: appColors.warning,
+    };
   }
   return {
     label: status ? status.charAt(0) + status.slice(1).toLowerCase() : '—',
@@ -104,14 +137,15 @@ const agentStatusMeta = (status: string): {label: string; bg: string; color: str
 };
 
 const SECONDARY = [
-  {key: 'download', label: 'Download Template', icon: icDownload},
-  {key: 'upload', label: 'Upload Template', icon: icUpload},
-  {key: 'export', label: 'Export CSV', icon: icDownload},
-];
+  { key: 'download', label: 'Download Template', icon: icDownload },
+  { key: 'upload', label: 'Upload Template', icon: icUpload },
+  { key: 'export', label: 'Export CSV', icon: icDownload },
+] as const;
+type SecondaryKey = (typeof SECONDARY)[number]['key'];
 
 export const AgentsScreen = () => {
   const insets = useSafeAreaInsets();
-  const {openDrawer} = useDrawer();
+  const { openDrawer } = useDrawer();
   const navigation =
     useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const profile = useAppSelector(userProfileSelector);
@@ -122,8 +156,29 @@ export const AgentsScreen = () => {
     () => getBrokerAgentDetails(brokerId as string, true),
     [brokerId],
   );
-  const {data, loading, reload} = useFetch(fetcher, [brokerId]);
+  const { data, loading, reload } = useFetch(fetcher, [brokerId]);
   const allAgents = useMemo(() => (data ? mapAgents(data) : []), [data]);
+
+  // Web disables the template buttons for a broker under an organisation
+  // (the org uploads for them) or on the Explore plan.
+  const brokerFetcher = useCallback(
+    () => (brokerId ? getBrokerDetails(brokerId) : Promise.resolve(null)),
+    [brokerId],
+  );
+  const { data: rawBroker } = useFetch(brokerFetcher, [brokerId]);
+  const brokerDetail: any = useMemo(
+    () => (rawBroker as any)?.data ?? rawBroker,
+    [rawBroker],
+  );
+  // Web manage-agents: an Explore Plan broker gets an "Upgrade your plan"
+  // panel instead of the agents list; under an organisation (the org manages
+  // its agents) Add Agent and the templates are disabled.
+  const isExplore = brokerDetail?.planType === 'EXPLORE_PLAN';
+  const underOrg = !!brokerDetail?.isUnderOrganisation;
+  const templateLocked = underOrg || isExplore;
+
+  const bulk = useBulkUpload({ kind: 'agent', onUploaded: reload });
+  const rowActions = useDeleteRestoreUser(reload);
 
   // Status filter (client-side, same as the web).
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -166,12 +221,16 @@ export const AgentsScreen = () => {
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Deleted agents can't be selected (web canBulkSelectRow).
   const askBulkDelete = useCallback(() => {
-    const ids = Array.from(selected);
+    const deleted = new Set(
+      allAgents.filter(a => isDeletedStatus(a.status)).map(a => a.id),
+    );
+    const ids = Array.from(selected).filter(id => !deleted.has(id));
     if (ids.length > 0) {
       setPendingDelete(ids);
     }
-  }, [selected]);
+  }, [selected, allAgents]);
 
   const confirmDelete = useCallback(async () => {
     if (!pendingDelete?.length) {
@@ -180,7 +239,7 @@ export const AgentsScreen = () => {
     setDeleting(true);
     try {
       await userBulkDelete(
-        pendingDelete.map(id => ({userType: 'agent', userId: id})),
+        pendingDelete.map(id => ({ userType: 'agent', userId: id })),
       );
       setPendingDelete(null);
       setSelected(new Set());
@@ -203,7 +262,7 @@ export const AgentsScreen = () => {
     }
     setReinviting(true);
     try {
-      await reinviteUser({email: pendingReinvite.email});
+      await reinviteUser({ email: pendingReinvite.email });
       setPendingReinvite(null);
     } catch {
       // keep modal open on failure
@@ -211,6 +270,43 @@ export const AgentsScreen = () => {
       setReinviting(false);
     }
   }, [pendingReinvite]);
+
+  // Same columns as the web export.
+  const onExport = useCallback(() => {
+    shareCsvInApp(
+      `agents-${statusFilter.toLowerCase()}.csv`,
+      [
+        'Sr. No.',
+        'Agent Name',
+        'Email',
+        'Searches This Month',
+        'Last Login',
+        'Status',
+      ],
+      agents.map((a, i) => [
+        i + 1,
+        a.name || '-',
+        a.email || '-',
+        a.searches,
+        a.lastLogin === '—' ? '-' : a.lastLogin,
+        a.status,
+      ]),
+    ).catch(() => Alert.alert('Export failed', 'Could not generate the CSV.'));
+  }, [agents, statusFilter]);
+
+  const onSecondary = (key: SecondaryKey) => {
+    if (key === 'export') {
+      onExport();
+    } else if (key === 'download') {
+      bulk.downloadTemplate();
+    } else {
+      bulk.openSheet();
+    }
+  };
+  const secondaryDisabled = (key: SecondaryKey) =>
+    key === 'export'
+      ? agents.length === 0
+      : templateLocked || (key === 'download' && bulk.downloading);
 
   return (
     <ImageBackground source={gridBg} resizeMode="cover" style={styles.bg}>
@@ -223,22 +319,25 @@ export const AgentsScreen = () => {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scroll,
-          {paddingTop: insets.top + scaleWidth(10)},
-          {paddingBottom: insets.bottom + scaleWidth(24)},
-        ]}>
+          { paddingTop: insets.top + scaleWidth(10) },
+          { paddingBottom: insets.bottom + scaleWidth(24) },
+        ]}
+      >
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.iconBtnSquare}
             activeOpacity={0.8}
-            onPress={openDrawer}>
+            onPress={openDrawer}
+          >
             <Image source={icMenu} style={styles.headerIcon} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Agents</Text>
           <TouchableOpacity
             style={styles.iconBtnCircle}
             activeOpacity={0.8}
-            onPress={() => navigation.navigate('EditProfile')}>
+            onPress={() => navigation.navigate('EditProfile')}
+          >
             <CurrentUserAvatar
               size={scaleWidth(44)}
               fallbackIconStyle={styles.headerIcon}
@@ -249,197 +348,279 @@ export const AgentsScreen = () => {
         {/* Title + filter */}
         <View style={styles.titleRow}>
           <Text style={styles.title}>All Agents</Text>
-          <View style={styles.statusWrap}>
-            <TouchableOpacity
-              style={styles.statusChip}
-              activeOpacity={0.8}
-              onPress={() => setStatusOpen(o => !o)}>
-              <Text style={styles.statusChipText}>{statusLabel}</Text>
-              <Image
-                source={icChevron}
-                style={[
-                  styles.chipChevron,
-                  statusOpen && {transform: [{rotate: '-90deg'}]},
-                ]}
-              />
-            </TouchableOpacity>
-            {statusOpen ? (
-              <View style={styles.statusDropdown}>
-                {STATUS_OPTIONS.map(opt => {
-                  const active = statusFilter === opt.value;
-                  return (
-                    <TouchableOpacity
-                      key={opt.value}
-                      activeOpacity={0.7}
-                      style={styles.statusOption}
-                      onPress={() => {
-                        setStatusFilter(opt.value);
-                        setStatusOpen(false);
-                      }}>
-                      <Text
-                        style={[
-                          styles.statusOptionText,
-                          active && styles.statusOptionTextActive,
-                        ]}>
-                        {opt.label}
-                      </Text>
-                      {active ? (
-                        <Image
-                          source={icCheckPlain}
-                          style={styles.statusCheck}
-                        />
-                      ) : null}
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            ) : null}
-          </View>
+          {isExplore ? null : (
+            <View style={styles.statusWrap}>
+              <TouchableOpacity
+                style={styles.statusChip}
+                activeOpacity={0.8}
+                onPress={() => setStatusOpen(o => !o)}
+              >
+                <Text style={styles.statusChipText}>{statusLabel}</Text>
+                <Image
+                  source={icChevron}
+                  style={[
+                    styles.chipChevron,
+                    statusOpen && { transform: [{ rotate: '-90deg' }] },
+                  ]}
+                />
+              </TouchableOpacity>
+              {statusOpen ? (
+                <View style={styles.statusDropdown}>
+                  {STATUS_OPTIONS.map(opt => {
+                    const active = statusFilter === opt.value;
+                    return (
+                      <TouchableOpacity
+                        key={opt.value}
+                        activeOpacity={0.7}
+                        style={styles.statusOption}
+                        onPress={() => {
+                          setStatusFilter(opt.value);
+                          setStatusOpen(false);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.statusOptionText,
+                            active && styles.statusOptionTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                        {active ? (
+                          <Image
+                            source={icCheckPlain}
+                            style={styles.statusCheck}
+                          />
+                        ) : null}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
+          )}
         </View>
 
-        {/* Add agent */}
-        <TouchableOpacity
-          activeOpacity={0.9}
-          style={styles.addBtn}
-          onPress={() => navigation.navigate('AddAgent')}>
-          <Text style={styles.addPlus}>+</Text>
-          <Text style={styles.addText}>Add Agent</Text>
-        </TouchableOpacity>
-
-        {/* Secondary actions */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.toolbar}>
-          {SECONDARY.map(a => (
-            <TouchableOpacity key={a.key} style={styles.toolChip} activeOpacity={0.8}>
-              <Image source={a.icon} style={styles.toolIcon} />
-              <Text style={styles.toolText}>{a.label}</Text>
+        {isExplore ? (
+          <View style={styles.upgradeBox}>
+            <Text style={styles.upgradeText}>
+              Upgrade your plan to access this feature.
+            </Text>
+            <TouchableOpacity onPress={() => Linking.openURL(ENV.websiteUrl)}>
+              <Text style={styles.upgradeLink}>
+                View plans on titlemunke.com
+              </Text>
             </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        {/* Selection action bar (visible when agents are selected) */}
-        {selected.size > 0 ? (
-          <View style={styles.selectionBar}>
-            <Text style={styles.selectionText}>{selected.size} selected</Text>
-            <View style={styles.selectionActions}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.clearBtn}
-                onPress={() => setSelected(new Set())}>
-                <Text style={styles.clearText}>Clear</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                activeOpacity={0.9}
-                style={styles.bulkDeleteBtn}
-                onPress={askBulkDelete}>
-                <Image source={icTrash} style={styles.bulkDeleteIcon} />
-                <Text style={styles.bulkDeleteText}>Delete</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        ) : null}
-
-        {/* List */}
-        {loading ? (
-          <ActivityIndicator
-            color={appColors.maroon}
-            style={{marginTop: scaleWidth(40)}}
-          />
-        ) : agents.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>No Records found.</Text>
           </View>
         ) : (
-          agents.map((a, i) => {
-            const isSel = selected.has(a.id);
-            const sMeta = agentStatusMeta(a.status);
-            return (
-              <View key={a.id} style={styles.card}>
-                <View style={styles.cardTop}>
+          <>
+            {/* Add agent */}
+            <TouchableOpacity
+              activeOpacity={0.9}
+              style={[styles.addBtn, underOrg && styles.toolChipDisabled]}
+              disabled={underOrg}
+              onPress={() => navigation.navigate('AddAgent')}
+            >
+              <Text style={styles.addPlus}>+</Text>
+              <Text style={styles.addText}>Add Agent</Text>
+            </TouchableOpacity>
+
+            {/* Secondary actions */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.toolbar}
+            >
+              {SECONDARY.map(a => {
+                const off = secondaryDisabled(a.key);
+                return (
                   <TouchableOpacity
-                    activeOpacity={0.7}
-                    onPress={() => toggle(a.id)}
-                    style={[styles.checkbox, isSel && styles.checkboxOn]}>
-                    {isSel ? <Text style={styles.checkMark}>✓</Text> : null}
+                    key={a.key}
+                    style={[styles.toolChip, off && styles.toolChipDisabled]}
+                    activeOpacity={0.8}
+                    disabled={off}
+                    onPress={() => onSecondary(a.key)}
+                  >
+                    {a.key === 'download' && bulk.downloading ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={appColors.coffeeDark}
+                        style={styles.toolSpinner}
+                      />
+                    ) : (
+                      <Image source={a.icon} style={styles.toolIcon} />
+                    )}
+                    <Text style={styles.toolText}>{a.label}</Text>
                   </TouchableOpacity>
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>
-                      {a.name.charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                  <View style={styles.nameWrap}>
-                    <Text style={styles.srNo}>#{i + 1}</Text>
-                    <Text style={styles.agentName}>{a.name}</Text>
-                  </View>
-                  <View
-                    style={[styles.statusPill, {backgroundColor: sMeta.bg}]}>
-                    <Text style={[styles.statusText, {color: sMeta.color}]}>
-                      {sMeta.label}
-                    </Text>
-                  </View>
-                </View>
+                );
+              })}
+            </ScrollView>
 
-                <View style={styles.metaRow}>
-                  <View style={styles.metaCol}>
-                    <Text style={styles.metaLabel}>SEARCHES THIS MONTH</Text>
-                    <Text style={styles.metaValue}>{a.searches}</Text>
-                  </View>
-                  <View style={styles.metaCol}>
-                    <Text style={styles.metaLabel}>LAST LOGIN</Text>
-                    <Text style={styles.metaValue}>{a.lastLogin}</Text>
-                  </View>
-                </View>
-
-                <View style={styles.cardActions}>
-                  {a.status === 'UNCONFIRMED' ? (
-                    <TouchableOpacity
-                      style={styles.reinviteBtn}
-                      activeOpacity={0.8}
-                      onPress={() => setPendingReinvite(a)}>
-                      <Image source={icMail} style={styles.reinviteIcon} />
-                      <Text style={styles.reinviteText}>Reinvite</Text>
-                    </TouchableOpacity>
-                  ) : (
-                    // Keep the action icons right-aligned when there's no Reinvite.
-                    <View />
-                  )}
-                  <View style={styles.actionIcons}>
-                    <TouchableOpacity
-                      style={styles.actionIconBtn}
-                      onPress={() =>
-                        navigation.navigate('AgentDetails', {
-                          agentId: a.id,
-                          name: a.name,
-                        })
-                      }>
-                      <Image source={icEye} style={styles.actionView} />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.actionIconBtn}
-                      onPress={() =>
-                        navigation.navigate('AddAgent', {
-                          agent: {
-                            id: a.id,
-                            name: a.name,
-                            email: a.email,
-                            searchLimit: a.searchLimit,
-                          },
-                        })
-                      }>
-                      <Image source={icEdit} style={styles.actionEdit} />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.actionIconBtn}
-                      onPress={() => setPendingDelete([a.id])}>
-                      <Image source={icTrash} style={styles.actionDelete} />
-                    </TouchableOpacity>
-                  </View>
+            {/* Selection action bar (visible when agents are selected) */}
+            {selected.size > 0 ? (
+              <View style={styles.selectionBar}>
+                <Text style={styles.selectionText}>
+                  {selected.size} selected
+                </Text>
+                <View style={styles.selectionActions}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    style={styles.clearBtn}
+                    onPress={() => setSelected(new Set())}
+                  >
+                    <Text style={styles.clearText}>Clear</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.9}
+                    style={styles.bulkDeleteBtn}
+                    onPress={askBulkDelete}
+                  >
+                    <Image source={icTrash} style={styles.bulkDeleteIcon} />
+                    <Text style={styles.bulkDeleteText}>Delete</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
-            );
-          })
+            ) : null}
+
+            {/* List */}
+            {loading ? (
+              <ActivityIndicator
+                color={appColors.maroon}
+                style={{ marginTop: scaleWidth(40) }}
+              />
+            ) : agents.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyText}>No Records found.</Text>
+              </View>
+            ) : (
+              agents.map((a, i) => {
+                const isSel = selected.has(a.id);
+                const sMeta = agentStatusMeta(a.status);
+                const isDeleted = isDeletedStatus(a.status);
+                return (
+                  <View key={a.id} style={styles.card}>
+                    <View style={styles.cardTop}>
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        disabled={isDeleted}
+                        onPress={() => toggle(a.id)}
+                        style={[
+                          styles.checkbox,
+                          isSel && styles.checkboxOn,
+                          isDeleted && styles.checkboxDisabled,
+                        ]}
+                      >
+                        {isSel ? <Text style={styles.checkMark}>✓</Text> : null}
+                      </TouchableOpacity>
+                      <View style={styles.avatar}>
+                        <Text style={styles.avatarText}>
+                          {a.name.charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
+                      <View style={styles.nameWrap}>
+                        <Text style={styles.srNo}>#{i + 1}</Text>
+                        <Text style={styles.agentName}>{a.name}</Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.statusPill,
+                          { backgroundColor: sMeta.bg },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.statusText, { color: sMeta.color }]}
+                        >
+                          {sMeta.label}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.metaRow}>
+                      <View style={styles.metaCol}>
+                        <Text style={styles.metaLabel}>
+                          SEARCHES THIS MONTH
+                        </Text>
+                        <Text style={styles.metaValue}>{a.searches}</Text>
+                      </View>
+                      <View style={styles.metaCol}>
+                        <Text style={styles.metaLabel}>LAST LOGIN</Text>
+                        <Text style={styles.metaValue}>{a.lastLogin}</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.cardActions}>
+                      {isDeleted ? (
+                        <RestoreButton
+                          onPress={() =>
+                            rowActions.askRestore(
+                              { id: a.id, email: a.email, name: a.name },
+                              'agent',
+                            )
+                          }
+                        />
+                      ) : a.status === 'UNCONFIRMED' ? (
+                        <TouchableOpacity
+                          style={styles.reinviteBtn}
+                          activeOpacity={0.8}
+                          onPress={() => setPendingReinvite(a)}
+                        >
+                          <Image source={icMail} style={styles.reinviteIcon} />
+                          <Text style={styles.reinviteText}>Reinvite</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        // Keep the action icons right-aligned when there's no Reinvite.
+                        <View />
+                      )}
+                      <View style={styles.actionIcons}>
+                        <TouchableOpacity
+                          style={styles.actionIconBtn}
+                          onPress={() =>
+                            navigation.navigate('AgentDetails', {
+                              agentId: a.id,
+                              name: a.name,
+                            })
+                          }
+                        >
+                          <Image source={icEye} style={styles.actionView} />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.actionIconBtn}
+                          onPress={() =>
+                            navigation.navigate('AddAgent', {
+                              agent: {
+                                id: a.id,
+                                name: a.name,
+                                email: a.email,
+                                searchLimit: a.searchLimit,
+                              },
+                            })
+                          }
+                        >
+                          <Image source={icEdit} style={styles.actionEdit} />
+                        </TouchableOpacity>
+                        {isDeleted ? null : (
+                          <TouchableOpacity
+                            style={styles.actionIconBtn}
+                            onPress={() =>
+                              rowActions.askDelete(
+                                { id: a.id, email: a.email, name: a.name },
+                                'agent',
+                              )
+                            }
+                          >
+                            <Image
+                              source={icTrash}
+                              style={styles.actionDelete}
+                            />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </>
         )}
       </ScrollView>
 
@@ -450,7 +631,7 @@ export const AgentsScreen = () => {
             ? `Delete ${pendingDelete?.length} agents?`
             : 'Delete agent?'
         }
-        message="This action cannot be undone."
+        message="Deleted agents can be restored later from the Deleted filter."
         confirmLabel="Delete"
         danger
         loading={deleting}
@@ -469,21 +650,46 @@ export const AgentsScreen = () => {
         onConfirm={confirmReinvite}
         onCancel={() => (reinviting ? null : setPendingReinvite(null))}
       />
+
+      <ConfirmModal {...rowActions.modalProps} />
+
+      <BulkUploadSheet {...bulk.sheetProps} ownerId={brokerId} />
     </ImageBackground>
   );
 };
 
 const shadow = {
   shadowColor: '#3d2014',
-  shadowOffset: {width: 0, height: 8},
+  shadowOffset: { width: 0, height: 8 },
   shadowOpacity: 0.08,
   shadowRadius: 16,
   elevation: 3,
 };
 
 const styles = StyleSheet.create({
-  bg: {flex: 1, backgroundColor: appColors.background},
-  scroll: {paddingHorizontal: scaleWidth(20)},
+  upgradeBox: {
+    paddingVertical: scaleWidth(56),
+    paddingHorizontal: scaleWidth(20),
+    alignItems: 'center',
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: appColors.inputBorder,
+    borderRadius: scaleWidth(16),
+    backgroundColor: 'rgba(255,255,255,0.6)',
+  },
+  upgradeText: {
+    ...typography(500, 16, 'gray'),
+    fontStyle: 'italic',
+    textAlign: 'center',
+  },
+  upgradeLink: {
+    ...typography(600, 13, 'maroonLink'),
+    fontWeight: '600',
+    marginTop: scaleWidth(12),
+    textDecorationLine: 'underline',
+  },
+  bg: { flex: 1, backgroundColor: appColors.background },
+  scroll: { paddingHorizontal: scaleWidth(20) },
 
   header: {
     flexDirection: 'row',
@@ -553,7 +759,7 @@ const styles = StyleSheet.create({
     width: scaleWidth(12),
     height: scaleWidth(12),
     tintColor: appColors.gray,
-    transform: [{rotate: '90deg'}],
+    transform: [{ rotate: '90deg' }],
   },
   statusDropdown: {
     position: 'absolute',
@@ -568,7 +774,7 @@ const styles = StyleSheet.create({
     zIndex: 60,
     elevation: 10,
     shadowColor: '#3d2014',
-    shadowOffset: {width: 0, height: 8},
+    shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.14,
     shadowRadius: 18,
   },
@@ -694,6 +900,9 @@ const styles = StyleSheet.create({
     ...typography(500, 13, 'coffeeDark'),
     fontWeight: '500',
   },
+  toolSpinner: {
+    marginRight: scaleWidth(8),
+  },
   toolIconDanger: {
     width: scaleWidth(16),
     height: scaleWidth(16),
@@ -741,6 +950,9 @@ const styles = StyleSheet.create({
   checkboxOn: {
     backgroundColor: appColors.maroon,
   },
+  checkboxDisabled: {
+    opacity: 0.25,
+  },
   checkMark: {
     color: appColors.white,
     fontSize: scaleWidth(12),
@@ -760,7 +972,7 @@ const styles = StyleSheet.create({
     ...typography(700, 16, 'white'),
     fontWeight: '700',
   },
-  nameWrap: {flex: 1},
+  nameWrap: { flex: 1 },
   srNo: {
     ...typography(500, 10, 'gray'),
     fontWeight: '500',
@@ -785,7 +997,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginTop: scaleWidth(14),
   },
-  metaCol: {flex: 1},
+  metaCol: { flex: 1 },
   metaLabel: {
     ...typography(600, 9, 'gray'),
     fontWeight: '600',

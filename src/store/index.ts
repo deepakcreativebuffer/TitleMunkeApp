@@ -6,12 +6,14 @@ import rootReducer, {RootState} from './rootReducer';
 
 // NOTE: the `messaging` slice is persisted via a NESTED persistReducer inside
 // rootReducer (so its capped/whitelisted config doesn't widen the root store
-// types). Here we only persist `user` and `search` at the root.
+// types). Here we persist `user`, `search`, `region` and `nycReport` (pending
+// NYC report jobs, web's nyc_report_search_* keys) at the root.
 const persistedReducer = persistReducer(
   {
     key: 'root',
     storage: AsyncStorage,
-    whitelist: ['user', 'search'],
+    // region = web's search_region_is_ny
+    whitelist: ['user', 'search', 'region', 'nycReport'],
   },
   rootReducer,
 );

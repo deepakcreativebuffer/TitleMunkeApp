@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -11,11 +11,11 @@ import {
   Modal,
   Easing,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {appColors, typography, scaleWidth, SCREEN_WIDTH} from '../global';
-import {navigationRef} from '../navigators/navigationRef';
-import {store} from '../store';
-import {isOrgRole, isAdminRole} from '../utils';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { appColors, typography, scaleWidth, SCREEN_WIDTH } from '../global';
+import { navigationRef } from '../navigators/navigationRef';
+import { store } from '../store';
+import { isOrgRole, isAdminRole } from '../utils';
 
 const headerBg = require('../assets/images/drawer-header.png');
 const logoIcon = require('../assets/images/logo-icon.png');
@@ -24,6 +24,8 @@ const icPeople = require('../assets/images/ic-people.png');
 const icList = require('../assets/images/ic-list.png');
 const icSettings = require('../assets/images/ic-settings.png');
 const icSearch = require('../assets/images/ic-search.png');
+const icFilter = require('../assets/images/ic-filter.png');
+const icShield = require('../assets/images/ic-shield.png');
 
 const PANEL_W = Math.min(scaleWidth(300), SCREEN_WIDTH * 0.82);
 
@@ -40,28 +42,67 @@ type Item = {
 // not in the drawer. Settings moved out of the tab bar into the drawer
 // (reached as a top-level stack route).
 const ITEMS: Item[] = [
-  {key: 'Dashboard', label: 'Dashboard', icon: icHome, route: 'Home'},
-  {key: 'Agents', label: 'Agents', icon: icPeople, rootRoute: 'Agents'},
-  {key: 'Logs', label: 'Audit Logs', icon: icList, rootRoute: 'Logs'},
-  {key: 'Settings', label: 'Settings', icon: icSettings, rootRoute: 'Settings'},
+  { key: 'Dashboard', label: 'Dashboard', icon: icHome, route: 'Home' },
+  {
+    key: 'AdvancedSearch',
+    label: 'Advanced Search',
+    icon: icFilter,
+    rootRoute: 'AdvancedSearch',
+  },
+  { key: 'Agents', label: 'Agents', icon: icPeople, rootRoute: 'Agents' },
+  { key: 'Logs', label: 'Audit Logs', icon: icList, rootRoute: 'Logs' },
+  {
+    key: 'Settings',
+    label: 'Settings',
+    icon: icSettings,
+    rootRoute: 'Settings',
+  },
 ];
 
 // Organisations have Search + Users instead of Agents.
 const ORG_ITEMS: Item[] = [
-  {key: 'Dashboard', label: 'Dashboard', icon: icHome, route: 'Home'},
-  {key: 'Search', label: 'Search', icon: icSearch, rootRoute: 'Search'},
-  {key: 'Users', label: 'Users', icon: icPeople, rootRoute: 'OrgUsers'},
-  {key: 'Logs', label: 'Audit Logs', icon: icList, rootRoute: 'Logs'},
-  {key: 'Settings', label: 'Settings', icon: icSettings, rootRoute: 'Settings'},
+  { key: 'Dashboard', label: 'Dashboard', icon: icHome, route: 'Home' },
+  { key: 'Search', label: 'Search', icon: icSearch, rootRoute: 'Search' },
+  {
+    key: 'AdvancedSearch',
+    label: 'Advanced Search',
+    icon: icFilter,
+    rootRoute: 'AdvancedSearch',
+  },
+  { key: 'Users', label: 'Users', icon: icPeople, rootRoute: 'OrgUsers' },
+  { key: 'Logs', label: 'Audit Logs', icon: icList, rootRoute: 'Logs' },
+  {
+    key: 'Settings',
+    label: 'Settings',
+    icon: icSettings,
+    rootRoute: 'Settings',
+  },
 ];
 
 // Admins have Search + Users + Audit Logs.
 const ADMIN_ITEMS: Item[] = [
-  {key: 'Dashboard', label: 'Dashboard', icon: icHome, route: 'Home'},
-  {key: 'Search', label: 'Search', icon: icSearch, rootRoute: 'Search'},
-  {key: 'Users', label: 'Users', icon: icPeople, rootRoute: 'AdminUsers'},
-  {key: 'Logs', label: 'Audit Logs', icon: icList, rootRoute: 'Logs'},
-  {key: 'Settings', label: 'Settings', icon: icSettings, rootRoute: 'Settings'},
+  { key: 'Dashboard', label: 'Dashboard', icon: icHome, route: 'Home' },
+  { key: 'Search', label: 'Search', icon: icSearch, rootRoute: 'Search' },
+  {
+    key: 'AdvancedSearch',
+    label: 'Advanced Search',
+    icon: icFilter,
+    rootRoute: 'AdvancedSearch',
+  },
+  { key: 'Users', label: 'Users', icon: icPeople, rootRoute: 'AdminUsers' },
+  {
+    key: 'FlaggedProperties',
+    label: 'Flagged Properties',
+    icon: icShield,
+    rootRoute: 'FlaggedProperties',
+  },
+  { key: 'Logs', label: 'Audit Logs', icon: icList, rootRoute: 'Logs' },
+  {
+    key: 'Settings',
+    label: 'Settings',
+    icon: icSettings,
+    rootRoute: 'Settings',
+  },
 ];
 
 const routeToKey = (name?: string): string => {
@@ -71,6 +112,10 @@ const routeToKey = (name?: string): string => {
       return 'Dashboard';
     case 'Search':
       return 'Search';
+    case 'AdvancedSearch':
+      return 'AdvancedSearch';
+    case 'FlaggedProperties':
+      return 'FlaggedProperties';
     case 'Requests':
       return 'Requests';
     case 'Agents':
@@ -101,21 +146,25 @@ export const AppDrawer = ({
   const profile = store.getState().user.user;
   const name = profile?.name || profile?.email?.split('@')[0] || 'agent';
   const email = profile?.email || 'agent@titlemunke.com';
-  const role = (profile?.groups?.[0] || profile?.role || 'broker').toLowerCase();
+  const role = (
+    profile?.groups?.[0] ||
+    profile?.role ||
+    'broker'
+  ).toLowerCase();
   // Each role gets its own menu; agents don't manage other agents.
   const items = isAdminRole(role)
     ? ADMIN_ITEMS
     : isOrgRole(role)
-      ? ORG_ITEMS
-      : role === 'agent'
-        ? ITEMS.filter(i => i.key !== 'Agents')
-        : ITEMS;
+    ? ORG_ITEMS
+    : role === 'agent'
+    ? ITEMS.filter(i => i.key !== 'Agents')
+    : ITEMS;
   const activeKey = routeToKey(
     navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name : undefined,
   );
   // Messaging unread total for the menu badge (read on open).
   const unreadTotal = (store.getState().messaging?.conversations ?? []).reduce(
-    (sum: number, c: {unreadCount?: number}) => sum + (c.unreadCount ?? 0),
+    (sum: number, c: { unreadCount?: number }) => sum + (c.unreadCount ?? 0),
     0,
   );
 
@@ -145,7 +194,7 @@ export const AppDrawer = ({
     if (item.rootRoute) {
       nav.navigate(item.rootRoute);
     } else if (item.route) {
-      nav.navigate('TabNavigator', {screen: item.route});
+      nav.navigate('TabNavigator', { screen: item.route });
     }
   };
 
@@ -155,19 +204,29 @@ export const AppDrawer = ({
   });
 
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="none"
+      onRequestClose={onClose}
+    >
       <View style={styles.root}>
         <TouchableWithoutFeedback onPress={onClose}>
-          <Animated.View style={[styles.backdrop, {opacity: anim}]} />
+          <Animated.View style={[styles.backdrop, { opacity: anim }]} />
         </TouchableWithoutFeedback>
 
         <Animated.View
-          style={[styles.panel, {width: PANEL_W, transform: [{translateX}]}]}>
+          style={[
+            styles.panel,
+            { width: PANEL_W, transform: [{ translateX }] },
+          ]}
+        >
           {/* Header */}
           <ImageBackground
             source={headerBg}
             resizeMode="cover"
-            style={[styles.header, {paddingTop: insets.top + scaleWidth(18)}]}>
+            style={[styles.header, { paddingTop: insets.top + scaleWidth(18) }]}
+          >
             <View style={styles.avatar}>
               <Image
                 source={logoIcon}
@@ -189,16 +248,22 @@ export const AppDrawer = ({
                   key={item.key}
                   activeOpacity={0.8}
                   onPress={() => go(item)}
-                  style={[styles.item, active && styles.itemActive]}>
+                  style={[styles.item, active && styles.itemActive]}
+                >
                   <Image
                     source={item.icon}
                     style={[
                       styles.itemIcon,
-                      {tintColor: active ? appColors.maroon : appColors.coffeeDark},
+                      {
+                        tintColor: active
+                          ? appColors.maroon
+                          : appColors.coffeeDark,
+                      },
                     ]}
                   />
                   <Text
-                    style={[styles.itemLabel, active && styles.itemLabelActive]}>
+                    style={[styles.itemLabel, active && styles.itemLabelActive]}
+                  >
                     {item.label}
                   </Text>
                   {item.badge && unreadTotal > 0 ? (
@@ -220,7 +285,7 @@ export const AppDrawer = ({
 };
 
 const styles = StyleSheet.create({
-  root: {flex: 1, flexDirection: 'row'},
+  root: { flex: 1, flexDirection: 'row' },
   backdrop: {
     position: 'absolute',
     top: 0,
@@ -314,7 +379,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginLeft: scaleWidth(8),
   },
-  menuBadgeText: {...typography(700, 11, 'white'), fontWeight: '700'},
+  menuBadgeText: { ...typography(700, 11, 'white'), fontWeight: '700' },
   divider: {
     height: 1,
     backgroundColor: 'rgba(61,32,20,0.08)',

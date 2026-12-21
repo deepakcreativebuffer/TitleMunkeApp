@@ -5,7 +5,7 @@ import {
   getSearchStatus,
   createSearchHistory,
 } from '../api/userAdmin.api';
-import {lookupAddress} from '../api/algolia';
+import {lookupAddress} from '../api/address.api';
 import {ADDRESS_LOOKUP_API_URL} from '../static';
 import {logoutThunk} from '../thunks/auth.thunks';
 import {cleanSearchMessage} from '../utils';

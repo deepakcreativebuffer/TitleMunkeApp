@@ -1,6 +1,6 @@
-import {algoliasearch} from 'algoliasearch';
 import axios from 'axios';
-import {ALGOLIA, ADDRESS_LOOKUP_API_URL} from '../static';
+import api from './api';
+import {ADDRESS_LOOKUP_API_URL} from '../static';
 
 export type AddressHit = {
   PROPERTY_ADDRESS?: string;
@@ -10,32 +10,26 @@ export type AddressHit = {
   [key: string]: unknown;
 };
 
-// Initialise Algolia only when configured (mirrors the web behaviour).
-const client =
-  ALGOLIA.appId && ALGOLIA.searchKey
-    ? algoliasearch(ALGOLIA.appId, ALGOLIA.searchKey)
-    : null;
-
-export const algoliaEnabled = !!client && !!ALGOLIA.indexName;
-
-// Address autocomplete — returns up to 5 hits for the typed query.
-export const searchAddresses = async (query: string): Promise<AddressHit[]> => {
-  if (!client || !ALGOLIA.indexName || !query.trim()) {
+// Pennsylvania address autocomplete (replaces Algolia, same as the web's
+// getPropertySuggestion). Backend: POST /property-address-suggestion
+// {query, hitsPerPage} -> {hits: [{objectID, PROPERTY_ADDRESS}]}.
+export const searchAddresses = async (
+  query: string,
+  hitsPerPage = 5,
+): Promise<AddressHit[]> => {
+  const q = query.trim();
+  if (!q) {
     return [];
   }
   try {
-    const res = await client.searchSingleIndex<AddressHit>({
-      indexName: ALGOLIA.indexName,
-      searchParams: {query, hitsPerPage: 5},
-    });
-    if (__DEV__ && res.hits?.[0]) {
-      console.log('[Algolia] hit keys:', Object.keys(res.hits[0]));
-      console.log('[Algolia] sample hit:', JSON.stringify(res.hits[0]));
-    }
-    return res.hits ?? [];
+    const res: {hits?: AddressHit[]} = await api.post(
+      '/property-address-suggestion',
+      {query: q, hitsPerPage},
+    );
+    return res?.hits ?? [];
   } catch (e) {
     if (__DEV__) {
-      console.log('Algolia search error:', e);
+      console.log('Address suggestion error:', e);
     }
     return [];
   }

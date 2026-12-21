@@ -1,4 +1,4 @@
-import React, {useState, useCallback, useMemo, useRef, useEffect} from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -11,37 +11,44 @@ import {
   StatusBar,
   ActivityIndicator,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {useNavigation} from '@react-navigation/native';
-import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
-import {appColors, typography, scaleWidth} from '../../global';
-import {useAppSelector, useAppDispatch} from '../../store';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { appColors, typography, scaleWidth } from '../../global';
+import { useAppSelector, useAppDispatch } from '../../store';
 import {
   userProfileSelector,
   currentSearchSelector,
   userRoleSelector,
 } from '../../slices';
-import {startSearch} from '../../thunks';
-import {AppStackParamList, HomeStackParamList} from '../../types';
-import {useDrawer} from '../../context/DrawerContext';
-import {useFetch, usePaginatedFetch} from '../../hooks';
-import {searchStatusMeta, isOrgRole, isAdminRole} from '../../utils';
-import {OrgDashboard} from './OrgDashboard';
-import {AdminDashboard} from './AdminDashboard';
+import { startSearch } from '../../thunks';
+import { AppStackParamList } from '../../types';
+import { useDrawer } from '../../context/DrawerContext';
 import {
-  listSearchHistories,
+  useFetch,
+  usePaginatedFetch,
+  useAddressSuggestions,
+} from '../../hooks';
+import { searchStatusMeta, isOrgRole, isAdminRole } from '../../utils';
+import { fetchPaHistoryPage, samePage } from '../../utils/searchHistory';
+import { OrgDashboard } from './OrgDashboard';
+import { AdminDashboard } from './AdminDashboard';
+import {
   getBrokerAgentDetails,
   listTotalSearchesByUserId,
   listTotalAuditLogsByUserId,
 } from '../../api/userAdmin.api';
+import { hitAddress, AddressHit } from '../../api/address.api';
+import { CurrentUserAvatar } from '../../components/CurrentUserAvatar';
 import {
-  searchAddresses,
-  hitAddress,
-  algoliaEnabled,
-  AddressHit,
-} from '../../api/algolia';
-import { LiveActivity } from '../../native/LiveActivity';
-import {CurrentUserAvatar} from '../../components/CurrentUserAvatar';
+  ExplorePlanLimitModal,
+  PlanLimitNotice,
+} from '../../components/ExplorePlanLimitModal';
+import { usePlanLimit } from '../../hooks/usePlanLimit';
+import { isNYRegionSelector } from '../../slices/region.slice';
+import { RegionToggle } from '../../components/RegionToggle';
+import { NycSearchCard } from '../../components/NycSearchCard';
+import { NyRecentSearches } from '../../components/NyRecentSearches';
 
 const gridBg = require('../../assets/images/grid-bg.png');
 const icMenu = require('../../assets/images/ic-menu.png');
@@ -76,18 +83,6 @@ const fmtWhen = (raw?: string | number): string => {
   });
 };
 
-// Pull the raw history rows + pagination cursor out of one
-// list-search-histories response ({ data: { listSearchHistories } }).
-const extractSearchPage = (
-  res: any,
-): {items: any[]; nextToken: string | null} => {
-  const node = res?.data?.listSearchHistories ?? res?.listSearchHistories;
-  const items =
-    node?.items ?? res?.items ?? (Array.isArray(res) ? res : []);
-  const nextToken = node?.nextToken ?? res?.nextToken ?? null;
-  return {items, nextToken};
-};
-
 const mapRecentItems = (items: any[]): Recent[] =>
   items.map((it, i) => ({
     id: String(it.id ?? it.search_id ?? i),
@@ -107,23 +102,6 @@ const LOAD_MORE_THRESHOLD = 320;
 export const HomeScreen = () => {
   const role = useAppSelector(userRoleSelector);
 
-  // async function testWidget(){
-
-  //   LiveActivity.start({
-  //     address:'Nagaland',
-  //     etaMinutes: 20,
-  //     message:"Search Loading",
-  //     percent: 20,
-  //     searchId:'39u302u2',
-  //     stageLabel:'Helo',
-  //     status:'In Progress'
-  //   })
-  // }
-
-  // useEffect(() => {
-  // testWidget()
-  // },[])
-
   if (isAdminRole(role)) {
     return <AdminDashboard />;
   }
@@ -132,18 +110,15 @@ export const HomeScreen = () => {
 
 const BrokerDashboard = () => {
   const insets = useSafeAreaInsets();
-  const navigation =
-    useNavigation<NativeStackNavigationProp<HomeStackParamList>>();
-  const rootNav =
-    useNavigation<NativeStackNavigationProp<AppStackParamList>>();
-  const {openDrawer} = useDrawer();
+  const rootNav = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
+  const { openDrawer } = useDrawer();
   const dispatch = useAppDispatch();
   const profile = useAppSelector(userProfileSelector);
   const search = useAppSelector(currentSearchSelector);
   const role = useAppSelector(userRoleSelector);
+  const isNY = useAppSelector(isNYRegionSelector);
   const isAgent = role === 'agent';
-  const firstName =
-    profile?.name || profile?.email?.split('@')[0] || 'agent';
+  const firstName = profile?.name || profile?.email?.split('@')[0] || 'agent';
   const userId = profile?.sub;
   const brokerId = userId;
 
@@ -154,15 +129,8 @@ const BrokerDashboard = () => {
     loadingMore: recentLoadingMore,
     loadMore: loadMoreRecents,
   } = usePaginatedFetch(
-    token =>
-      listSearchHistories({
-        userType: role,
-        ...(isAgent ? {} : {brokerId}),
-        userId,
-        limit: 10,
-        ...(token ? {nextToken: token} : {}),
-      }),
-    extractSearchPage,
+    token => fetchPaHistoryPage(role, userId, { limit: 10, nextToken: token }),
+    samePage, // NY rows hidden (same as web)
     // Re-fetch the first page when the user/role changes or a search completes.
     [role, isAgent, brokerId, userId, search.status],
   );
@@ -201,7 +169,7 @@ const BrokerDashboard = () => {
         : getBrokerAgentDetails(brokerId, true),
     [brokerId, isAgent],
   );
-  const {data: agentsData} = useFetch(agentsFetcher, [brokerId, isAgent]);
+  const { data: agentsData } = useFetch(agentsFetcher, [brokerId, isAgent]);
   const brokerKpis = useMemo(() => {
     const res: any = agentsData;
     const list: any[] = Array.isArray(res)
@@ -226,26 +194,30 @@ const BrokerDashboard = () => {
         : Promise.resolve(null),
     [isAgent, userId],
   );
-  const {data: agentKpiData} = useFetch(agentKpiFetcher, [isAgent, userId]);
+  const { data: agentKpiData } = useFetch(agentKpiFetcher, [isAgent, userId]);
   const agentKpis = useMemo(() => {
     const num = (v: any) => {
       const d = (v as any)?.data ?? v;
       return d?.totalSearches ?? d?.totalAuditLogs ?? d?.total ?? d?.count ?? 0;
     };
     const [s, l] = (agentKpiData as any[]) ?? [];
-    return {totalSearches: num(s), auditLogs: num(l)};
+    return { totalSearches: num(s), auditLogs: num(l) };
   }, [agentKpiData]);
 
   // Cards shown on the dashboard depend on the role.
   const statCards = isAgent
     ? [
-        {label: 'Total Searches', value: agentKpis.totalSearches, icon: icSearch},
-        {label: 'Audit Logs', value: agentKpis.auditLogs, icon: icList},
+        {
+          label: 'Total Searches',
+          value: agentKpis.totalSearches,
+          icon: icSearch,
+        },
+        { label: 'Audit Logs', value: agentKpis.auditLogs, icon: icList },
       ]
     : [
-        {label: 'Total Agents', value: brokerKpis.total, icon: icProfile},
-        {label: 'Active Agents', value: brokerKpis.active, icon: icUserCheck},
-        {label: 'Inactive Agents', value: brokerKpis.inactive, icon: icUserX},
+        { label: 'Total Agents', value: brokerKpis.total, icon: icProfile },
+        { label: 'Active Agents', value: brokerKpis.active, icon: icUserCheck },
+        { label: 'Inactive Agents', value: brokerKpis.inactive, icon: icUserX },
       ];
 
   // Restore the in-flight address + confirmation from the persisted search so
@@ -259,35 +231,43 @@ const BrokerDashboard = () => {
   const [error, setError] = useState<string | null>(null);
   const searching = search.status === 'IN_PROGRESS';
 
-  // ---- Algolia address autocomplete ----
-  const [suggestions, setSuggestions] = useState<AddressHit[]>([]);
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Explore Plan: 1 free search, then search is disabled + upgrade modal (web).
+  const plan = usePlanLimit();
+  const [limitSignal, setLimitSignal] = useState(0);
+  const locked = searching || plan.searchDisabled;
 
-  const onChangeAddress = useCallback((t: string) => {
-    setAddress(t);
-    setShowSuggestions(true);
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-    }
-    if (!algoliaEnabled || !t.trim()) {
-      setSuggestions([]);
-      return;
-    }
-    debounceRef.current = setTimeout(async () => {
-      const hits = await searchAddresses(t);
-      setSuggestions(hits);
-    }, 300);
-  }, []);
+  // ---- Address autocomplete (POST /property-address-suggestion) ----
+  const {
+    suggestions,
+    showSuggestions,
+    setShowSuggestions,
+    loading: suggestLoading,
+    onQueryChange,
+    clear: clearSuggestions,
+  } = useAddressSuggestions();
 
-  const onSelectSuggestion = useCallback((h: AddressHit) => {
-    setAddress(hitAddress(h));
-    setSuggestions([]);
-    setShowSuggestions(false);
-  }, []);
+  const onChangeAddress = useCallback(
+    (t: string) => {
+      setAddress(t);
+      onQueryChange(t);
+    },
+    [onQueryChange],
+  );
+
+  const onSelectSuggestion = useCallback(
+    (h: AddressHit) => {
+      setAddress(hitAddress(h));
+      clearSuggestions();
+    },
+    [clearSuggestions],
+  );
 
   const onSearch = useCallback(async () => {
     if (searching) {
+      return;
+    }
+    if (plan.searchDisabled) {
+      setLimitSignal(s => s + 1);
       return;
     }
     if (!address.trim()) {
@@ -302,11 +282,11 @@ const BrokerDashboard = () => {
     try {
       // Start the search and stay on this screen. The in-progress indicator
       // shows the live status; we no longer jump to the property detail page.
-      await dispatch(startSearch({address: address.trim()})).unwrap();
+      await dispatch(startSearch({ address: address.trim() })).unwrap();
     } catch (e) {
       setError(typeof e === 'string' ? e : 'Search failed to start.');
     }
-  }, [address, confirmed, searching, dispatch]);
+  }, [address, confirmed, searching, plan.searchDisabled, dispatch]);
 
   return (
     <ImageBackground source={gridBg} resizeMode="cover" style={styles.bg}>
@@ -319,32 +299,35 @@ const BrokerDashboard = () => {
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
         onScroll={e => {
-          const {layoutMeasurement, contentOffset, contentSize} =
+          const { layoutMeasurement, contentOffset, contentSize } =
             e.nativeEvent;
           const distanceToBottom =
             contentSize.height - contentOffset.y - layoutMeasurement.height;
-          if (distanceToBottom < LOAD_MORE_THRESHOLD) {
+          if (!isNY && distanceToBottom < LOAD_MORE_THRESHOLD) {
             loadMoreRecents();
           }
         }}
         contentContainerStyle={[
           styles.scroll,
-          {paddingTop: insets.top + scaleWidth(10)},
-          {paddingBottom: insets.bottom + scaleWidth(110)},
-        ]}>
+          { paddingTop: insets.top + scaleWidth(10) },
+          { paddingBottom: insets.bottom + scaleWidth(110) },
+        ]}
+      >
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.iconBtnSquare}
             activeOpacity={0.8}
-            onPress={openDrawer}>
+            onPress={openDrawer}
+          >
             <Image source={icMenu} style={styles.headerIcon} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Dashboard</Text>
           <TouchableOpacity
             style={styles.iconBtnCircle}
             activeOpacity={0.8}
-            onPress={() => rootNav.navigate('EditProfile')}>
+            onPress={() => rootNav.navigate('EditProfile')}
+          >
             <CurrentUserAvatar
               size={scaleWidth(44)}
               fallbackIconStyle={styles.headerIcon}
@@ -356,93 +339,112 @@ const BrokerDashboard = () => {
         <Text style={styles.greeting}>Hi, {firstName} 👋</Text>
         <Text style={styles.greetingSub}>Run a new title search</Text>
 
+        {/* PA / NY switch (web dashboard region toggle) */}
+        <RegionToggle />
+
         {/* Search card */}
-        <View style={styles.searchCard}>
-          <View style={styles.addressWrap}>
-            <View
-              style={[styles.addressInput, searching && styles.disabledBox]}>
-              <Image source={icPin} style={styles.pinIcon} />
-              <TextInput
-                style={styles.addressText}
-                value={address}
-                onChangeText={onChangeAddress}
-                onFocus={() => setShowSuggestions(true)}
-                autoCorrect={false}
-                editable={!searching}
-                placeholder="Enter address here..."
-                placeholderTextColor="rgba(142, 35, 35, 0.55)"
-              />
-            </View>
-            {showSuggestions && suggestions.length > 0 ? (
-              <View style={styles.suggestBox}>
-                {suggestions.map((h, i) => (
-                  <TouchableOpacity
-                    key={(h.objectID as string) ?? i}
-                    activeOpacity={0.7}
-                    style={[
-                      styles.suggestRow,
-                      i > 0 && styles.suggestDivider,
-                    ]}
-                    onPress={() => onSelectSuggestion(h)}>
-                    <Image source={icPin} style={styles.suggestPin} />
-                    <Text style={styles.suggestText} numberOfLines={1}>
-                      {hitAddress(h)}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+        {isNY ? (
+          <NycSearchCard />
+        ) : (
+          <View style={styles.searchCard}>
+            <View style={styles.addressWrap}>
+              <View style={[styles.addressInput, locked && styles.disabledBox]}>
+                <Image source={icPin} style={styles.pinIcon} />
+                <TextInput
+                  style={styles.addressText}
+                  value={address}
+                  onChangeText={onChangeAddress}
+                  onFocus={() => setShowSuggestions(true)}
+                  autoCorrect={false}
+                  editable={!locked}
+                  placeholder="Enter address here..."
+                  placeholderTextColor="rgba(142, 35, 35, 0.55)"
+                />
+                {suggestLoading ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={appColors.maroon}
+                    style={styles.suggestSpinner}
+                  />
+                ) : null}
               </View>
-            ) : null}
-          </View>
-          <Text style={styles.formatHint}>Format: 123 Hill St</Text>
-
-          <TouchableOpacity
-            style={[styles.confirmRow, searching && styles.disabledDim]}
-            activeOpacity={0.8}
-            disabled={searching}
-            onPress={() => setConfirmed(c => !c)}>
-            <View
-              style={[styles.checkbox, confirmed && styles.checkboxOn]}>
-              {confirmed ? <Text style={styles.checkboxMark}>✓</Text> : null}
+              {showSuggestions && suggestions.length > 0 ? (
+                <View style={styles.suggestBox}>
+                  {suggestions.map((h, i) => (
+                    <TouchableOpacity
+                      key={(h.objectID as string) ?? i}
+                      activeOpacity={0.7}
+                      style={[
+                        styles.suggestRow,
+                        i > 0 && styles.suggestDivider,
+                      ]}
+                      onPress={() => onSelectSuggestion(h)}
+                    >
+                      <Image source={icPin} style={styles.suggestPin} />
+                      <Text style={styles.suggestText} numberOfLines={1}>
+                        {hitAddress(h)}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : null}
             </View>
-            <Text style={styles.confirmText}>
-              I confirm the address is correct
-            </Text>
-          </TouchableOpacity>
+            <Text style={styles.formatHint}>Format: 123 Hill St</Text>
 
-          {error ? <Text style={styles.searchError}>{error}</Text> : null}
-
-          <TouchableOpacity
-            activeOpacity={0.9}
-            style={[styles.searchBtn, searching && styles.searchBtnDisabled]}
-            disabled={searching}
-            onPress={onSearch}>
-            <Text style={styles.searchBtnText}>Search</Text>
-            <Image source={icSearch} style={styles.searchBtnIcon} />
-          </TouchableOpacity>
-
-          {/* In-progress (search runs server-side / in background) */}
-          {searching ? (
             <TouchableOpacity
-              activeOpacity={0.9}
-              style={styles.progressBlock}
-              disabled={!search.searchId}
-              onPress={() =>
-                search.searchId &&
-                rootNav.navigate('PropertyReport', {
-                  address: search.address ?? '',
-                  when: '',
-                  searchId: search.searchId,
-                })
-              }>
-              <Text style={styles.progressPercent}>
-                Search in progress {search.percent ?? 0}%
-              </Text>
-              <Text style={styles.progressMessage}>
-                {search.message || 'Initializing title search...'}
+              style={[styles.confirmRow, locked && styles.disabledDim]}
+              activeOpacity={0.8}
+              disabled={locked}
+              onPress={() => setConfirmed(c => !c)}
+            >
+              <View style={[styles.checkbox, confirmed && styles.checkboxOn]}>
+                {confirmed ? <Text style={styles.checkboxMark}>✓</Text> : null}
+              </View>
+              <Text style={styles.confirmText}>
+                I confirm the address is correct
               </Text>
             </TouchableOpacity>
-          ) : null}
-        </View>
+
+            {plan.searchDisabled && !searching ? (
+              <PlanLimitNotice onPress={() => setLimitSignal(s => s + 1)} />
+            ) : null}
+            {error ? <Text style={styles.searchError}>{error}</Text> : null}
+
+            <TouchableOpacity
+              activeOpacity={0.9}
+              style={[styles.searchBtn, locked && styles.searchBtnDisabled]}
+              disabled={locked}
+              onPress={onSearch}
+            >
+              <Text style={styles.searchBtnText}>Search</Text>
+              <Image source={icSearch} style={styles.searchBtnIcon} />
+            </TouchableOpacity>
+
+            {/* In-progress (search runs server-side / in background) */}
+            {searching ? (
+              <TouchableOpacity
+                activeOpacity={0.9}
+                style={styles.progressBlock}
+                disabled={!search.searchId}
+                onPress={() =>
+                  search.searchId &&
+                  rootNav.navigate('PropertyReport', {
+                    address: search.address ?? '',
+                    when: '',
+                    searchId: search.searchId,
+                  })
+                }
+              >
+                <Text style={styles.progressPercent}>
+                  Search in progress {search.percent ?? 0}%
+                </Text>
+                <Text style={styles.progressMessage}>
+                  {search.message || 'Initializing title search...'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        )}
 
         {/* Role-based KPIs (same stat-card UI) */}
         <View style={styles.statsRow}>
@@ -454,15 +456,18 @@ const BrokerDashboard = () => {
                 style={[
                   styles.statCard,
                   dark ? styles.statCardDark : styles.statCardLight,
-                ]}>
+                ]}
+              >
                 <View style={styles.statTop}>
                   <Text
                     style={dark ? styles.statLabelLight : styles.statLabelDark}
-                    numberOfLines={2}>
+                    numberOfLines={2}
+                  >
                     {k.label}
                   </Text>
                   <View
-                    style={dark ? styles.statBadgeLight : styles.statBadgeDark}>
+                    style={dark ? styles.statBadgeLight : styles.statBadgeDark}
+                  >
                     <Image
                       source={k.icon}
                       style={
@@ -482,88 +487,106 @@ const BrokerDashboard = () => {
         </View>
 
         {/* Recent searches */}
-        <View style={styles.recentHead}>
-          <Text style={styles.recentTitle}>Recent Searches</Text>
-          <TouchableOpacity
-            // Jump to the Searches bottom tab (not the nested Home-stack
-            // screen), so the tab bar highlights "Searches" instead of staying
-            // on Home. Mirrors PropertyReportScreen's back-to-Searches nav.
-            onPress={() =>
-              rootNav.navigate('TabNavigator', {screen: 'SearchHistory'})
-            }>
-            <Text style={styles.viewAll}>View all</Text>
-          </TouchableOpacity>
-        </View>
-
-        {recentLoading && recents.length === 0 ? (
-          <ActivityIndicator
-            color={appColors.maroon}
-            style={{marginTop: scaleWidth(20)}}
-          />
-        ) : recents.length === 0 ? (
-          <View style={styles.recentEmpty}>
-            <Text style={styles.recentEmptyText}>No recent searches yet.</Text>
-          </View>
+        {isNY ? (
+          <NyRecentSearches />
         ) : (
-          recents.map(item => {
-            // Live status override for the search currently running.
-            const liveOverride =
-              item.searchId && item.searchId === search.searchId
-                ? search.status
-                : item.status;
-            const meta = searchStatusMeta(liveOverride);
-            return (
-            <TouchableOpacity
-              key={item.id}
-              activeOpacity={0.85}
-              style={styles.recentCard}
-              onPress={() =>
-                rootNav.navigate('PropertyReport', {
-                  address: item.address,
-                  when: item.when,
-                  searchId: item.searchId,
-                })
-              }>
-              <View style={styles.recentPinWrap}>
-                <Image source={icPin} style={styles.recentPin} />
-              </View>
-              <View style={styles.recentBody}>
-                <Text style={styles.recentAddr} numberOfLines={1}>
-                  {item.address}
-                </Text>
-                <Text style={styles.recentWhen}>{item.when}</Text>
-              </View>
-              <View style={[styles.statusPill, {backgroundColor: meta.bg}]}>
-                <Text style={[styles.statusText, {color: meta.color}]}>
-                  {meta.label}
+          <>
+            <View style={styles.recentHead}>
+              <Text style={styles.recentTitle}>Recent Searches</Text>
+              <TouchableOpacity
+                // Jump to the Searches bottom tab (not the nested Home-stack
+                // screen), so the tab bar highlights "Searches" instead of staying
+                // on Home. Mirrors PropertyReportScreen's back-to-Searches nav.
+                onPress={() =>
+                  rootNav.navigate('TabNavigator', { screen: 'SearchHistory' })
+                }
+              >
+                <Text style={styles.viewAll}>View all</Text>
+              </TouchableOpacity>
+            </View>
+
+            {recentLoading && recents.length === 0 ? (
+              <ActivityIndicator
+                color={appColors.maroon}
+                style={{ marginTop: scaleWidth(20) }}
+              />
+            ) : recents.length === 0 ? (
+              <View style={styles.recentEmpty}>
+                <Text style={styles.recentEmptyText}>
+                  No recent searches yet.
                 </Text>
               </View>
-            </TouchableOpacity>
-            );
-          })
+            ) : (
+              recents.map(item => {
+                // Live status override for the search currently running.
+                const liveOverride =
+                  item.searchId && item.searchId === search.searchId
+                    ? search.status
+                    : item.status;
+                const meta = searchStatusMeta(liveOverride);
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    activeOpacity={0.85}
+                    style={styles.recentCard}
+                    onPress={() =>
+                      rootNav.navigate('PropertyReport', {
+                        address: item.address,
+                        when: item.when,
+                        searchId: item.searchId,
+                      })
+                    }
+                  >
+                    <View style={styles.recentPinWrap}>
+                      <Image source={icPin} style={styles.recentPin} />
+                    </View>
+                    <View style={styles.recentBody}>
+                      <Text style={styles.recentAddr} numberOfLines={1}>
+                        {item.address}
+                      </Text>
+                      <Text style={styles.recentWhen}>{item.when}</Text>
+                    </View>
+                    <View
+                      style={[styles.statusPill, { backgroundColor: meta.bg }]}
+                    >
+                      <Text style={[styles.statusText, { color: meta.color }]}>
+                        {meta.label}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+            {recentLoadingMore ? (
+              <ActivityIndicator
+                color={appColors.maroon}
+                style={{ marginTop: scaleWidth(14) }}
+              />
+            ) : null}
+          </>
         )}
-        {recentLoadingMore ? (
-          <ActivityIndicator
-            color={appColors.maroon}
-            style={{marginTop: scaleWidth(14)}}
-          />
-        ) : null}
       </ScrollView>
+
+      <ExplorePlanLimitModal
+        screen="Dashboard"
+        limitReached={plan.limitReached}
+        openSignal={limitSignal}
+      />
     </ImageBackground>
   );
 };
 
 const shadow = {
   shadowColor: '#3d2014',
-  shadowOffset: {width: 0, height: 8},
+  shadowOffset: { width: 0, height: 8 },
   shadowOpacity: 0.08,
   shadowRadius: 16,
   elevation: 3,
 };
 
 const styles = StyleSheet.create({
-  bg: {flex: 1, backgroundColor: appColors.background},
-  scroll: {paddingHorizontal: scaleWidth(20)},
+  bg: { flex: 1, backgroundColor: appColors.background },
+  scroll: { paddingHorizontal: scaleWidth(20) },
 
   // Header
   header: {
@@ -634,6 +657,7 @@ const styles = StyleSheet.create({
     borderRadius: scaleWidth(12),
     paddingHorizontal: scaleWidth(14),
   },
+  suggestSpinner: { marginLeft: scaleWidth(6) },
   suggestBox: {
     position: 'absolute',
     top: scaleWidth(56),
@@ -647,7 +671,7 @@ const styles = StyleSheet.create({
     zIndex: 30,
     elevation: 8,
     shadowColor: '#3d2014',
-    shadowOffset: {width: 0, height: 8},
+    shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.12,
     shadowRadius: 16,
   },

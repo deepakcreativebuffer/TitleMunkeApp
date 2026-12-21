@@ -99,6 +99,11 @@ export const listAgentsForAdmin = (params?: Record<string, unknown>) =>
 // Users screen — one list per tab. These endpoints require a query param to
 // be present (otherwise the backend errors with "Request query is missing"),
 // so always send nextToken (empty string on the first page).
+// Admin Users → Organization tab, cursor-paged (web listOrganisation).
+// Response: {updatedOrganisations, nextToken}.
+export const listOrganisationsPage = (nextToken?: string | null) =>
+  get('/get-organisation-with-search-count', {nextToken: nextToken ?? ''});
+
 export const listAdmins = (nextToken?: string) =>
   get('/list-admins', {nextToken: nextToken ?? ''});
 
@@ -109,8 +114,16 @@ export const getAgentListings = (nextToken?: string) =>
   get('/list-agents', {nextToken: nextToken ?? ''});
 
 // Demo requests (Pending = no type, Contacted = type 'CONTACTED').
-export const getListDemoReq = (type?: string, limit = 50) =>
-  get('/list-demo-request', {...(type ? {type} : {}), limit});
+export const getListDemoReq = (
+  type?: string,
+  limit = 10,
+  nextToken?: string | null,
+) =>
+  get('/list-demo-request', {
+    ...(type ? {type} : {}),
+    limit,
+    ...(nextToken ? {nextToken} : {}),
+  });
 
 export const markDemoRequestContacted = (requestId: string) =>
   post('/mark-contacted', {requestId});
@@ -254,6 +267,7 @@ export const createAgent = (params: {
   email: string;
   searchLimit?: number;
   brokerId: string;
+  state?: string; // web createAgentForBroker(…, state)
 }) =>
   post('/add-user-common', {
     ...params,
@@ -290,8 +304,15 @@ export const getAgentSearches = (
 export const reinviteUser = (body: Record<string, unknown>) =>
   post('/reinvite', body);
 
-export const deleteUser = (body: Record<string, unknown>) =>
-  del('/delete-user', body);
+// Single soft delete / restore — same endpoints and body as the web
+// (deleteUserNew / restoreUser): { userId, email, userType }.
+export type UserRef = {userId: string; email: string; userType: string};
+export const deleteUser = (body: UserRef) => del('/delete-user', body);
+export const restoreUser = (body: UserRef) => put('/undelete-user', body);
+
+// Brokers of the signed-in organisation (bulk agent upload broker picker).
+export const fetchBrokersInOrganisation = () =>
+  get('/fetch-broker-in-organisation');
 
 // Bulk-delete users (agents): body { usersToDelete: [{userType, userId}] }
 export const userBulkDelete = (
@@ -353,11 +374,30 @@ export const listTotalAuditLogsByUserId = (userId: string) =>
 
 /* ------------------------------ Profile ------------------------------- */
 
+// Web profile-setting payload: {userId, userType, name, phoneNumber, email, state}.
 export const updateProfileDetails = (data: {
+  userId?: string;
+  userType?: string;
   name: string;
   phoneNumber: string;
   email: string;
+  state?: string;
 }) => put('/update-profile-details', {...data, emailOfUser: data.email});
+
+// Signed-in user's own profile (web getAdminDetails → GET /get-user-profile).
+// Response: {success, data: {name, email, phone_number, state, …, profileImageUrl}}.
+export type UserProfile = {
+  id?: string | number;
+  name?: string;
+  email?: string;
+  phone_number?: string;
+  state?: string | null;
+  role?: string;
+  profileImageUrl?: string;
+  [key: string]: unknown;
+};
+export const getUserProfile = () =>
+  get<{success?: boolean; data?: UserProfile}>('/get-user-profile');
 
 // Fetch a user's details by Cognito sub. Returns a freshly-signed
 // `profileImageUrl` (valid ~9h) plus `attributes['custom:profile_image_key']`.
@@ -418,3 +458,16 @@ export const setEmailPreferenceWeeklyReport = (emailPreference: boolean) =>
 
 export const listRequestsByUserId = (requestType?: string) =>
   get('/request-fetch-of-user', requestType ? {requestType} : {});
+
+// Admin → Flagged Properties (PA). Web: Admin/flagged-properties.jsx.
+// Response: { success, data: [...], pagination: { limit, hasMore, nextToken } }
+export const getFlaggedProperties = (params: {
+  limit?: number;
+  nextToken?: string | null;
+  search?: string;
+}) =>
+  get('/fetch-flagged-properties-of-pennsylvania', {
+    limit: params.limit ?? 25,
+    ...(params.nextToken ? {nextToken: params.nextToken} : {}),
+    ...(params.search ? {search: params.search} : {}),
+  });

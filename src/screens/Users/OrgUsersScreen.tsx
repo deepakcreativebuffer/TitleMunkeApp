@@ -21,6 +21,14 @@ import {useDrawer} from '../../context/DrawerContext';
 import {useFetch} from '../../hooks';
 import {shareCsvInApp} from '../../utils/documents';
 import {ConfirmModal} from '../../components/ConfirmModal';
+import {BulkUploadSheet, useBulkUpload} from '../../components/BulkUploadSheet';
+import {RestoreButton} from '../../components/RestoreButton';
+import {
+  isDeletedStatus,
+  useDeleteRestoreUser,
+} from '../../hooks/useDeleteRestoreUser';
+import {useAppSelector} from '../../store';
+import {userProfileSelector} from '../../slices';
 import {
   getOrgBrokersList,
   getOrgAgentsList,
@@ -79,6 +87,7 @@ export const OrgUsersScreen = () => {
     useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const [tab, setTab] = useState<'broker' | 'agent'>('broker');
   const isBroker = tab === 'broker';
+  const orgId = useAppSelector(userProfileSelector)?.sub;
 
   const brokersFetcher = useCallback(() => getOrgBrokersList({limit: 100}), []);
   const {
@@ -99,6 +108,12 @@ export const OrgUsersScreen = () => {
   );
   const loading = isBroker ? brokersLoading : agentsLoading;
   const reload = isBroker ? reloadBrokers : reloadAgents;
+
+  // Row delete / restore + bulk upload (web Organisation/users.jsx).
+  const rowActions = useDeleteRestoreUser(reload);
+  const brokerUpload = useBulkUpload({kind: 'broker', onUploaded: reloadBrokers});
+  // Agents: the org picks which broker they join inside the sheet.
+  const agentUpload = useBulkUpload({kind: 'agent', onUploaded: reloadAgents});
 
   // Status filter (client-side).
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -177,10 +192,18 @@ export const OrgUsersScreen = () => {
   }, [rows, isBroker, tab, statusFilter]);
 
   const onUploadTemplate = () =>
-    Alert.alert(
-      'Upload Template',
-      'Bulk upload from a CSV/XLSX template will be available soon.',
+    isBroker ? brokerUpload.openSheet() : agentUpload.openSheet();
+
+  // Deleted rows can't be bulk-selected (web canBulkSelectRow).
+  const askBulkDelete = () => {
+    const deleted = new Set(
+      allRows.filter(r => isDeletedStatus(r.status)).map(r => r.id),
     );
+    const ids = Array.from(selected).filter(id => !deleted.has(id));
+    if (ids.length) {
+      setPendingDelete(ids);
+    }
+  };
 
   return (
     <ImageBackground source={gridBg} resizeMode="cover" style={styles.bg}>
@@ -327,7 +350,7 @@ export const OrgUsersScreen = () => {
               <TouchableOpacity
                 activeOpacity={0.9}
                 style={styles.bulkDeleteBtn}
-                onPress={() => setPendingDelete(Array.from(selected))}>
+                onPress={askBulkDelete}>
                 <Image source={icTrash} style={styles.bulkDeleteIcon} />
                 <Text style={styles.bulkDeleteText}>Delete</Text>
               </TouchableOpacity>
@@ -349,13 +372,19 @@ export const OrgUsersScreen = () => {
           rows.map((u, i) => {
             const isSel = selected.has(u.id);
             const sMeta = statusMeta(u.status);
+            const isDeleted = isDeletedStatus(u.status);
             return (
               <View key={u.id} style={styles.card}>
                 <View style={styles.cardTop}>
                   <TouchableOpacity
                     activeOpacity={0.7}
+                    disabled={isDeleted}
                     onPress={() => toggle(u.id)}
-                    style={[styles.checkbox, isSel && styles.checkboxOn]}>
+                    style={[
+                      styles.checkbox,
+                      isSel && styles.checkboxOn,
+                      isDeleted && styles.checkboxDisabled,
+                    ]}>
                     {isSel ? <Text style={styles.checkMark}>✓</Text> : null}
                   </TouchableOpacity>
                   <View style={styles.avatar}>
@@ -406,11 +435,27 @@ export const OrgUsersScreen = () => {
                       }>
                       <Image source={icEdit} style={styles.actionEdit} />
                     </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.actionIconBtn}
-                      onPress={() => setPendingDelete([u.id])}>
-                      <Image source={icTrash} style={styles.actionDelete} />
-                    </TouchableOpacity>
+                    {isDeleted ? (
+                      <RestoreButton
+                        onPress={() =>
+                          rowActions.askRestore(
+                            {id: u.id, email: u.email, name: u.name},
+                            tab,
+                          )
+                        }
+                      />
+                    ) : (
+                      <TouchableOpacity
+                        style={styles.actionIconBtn}
+                        onPress={() =>
+                          rowActions.askDelete(
+                            {id: u.id, email: u.email, name: u.name},
+                            tab,
+                          )
+                        }>
+                        <Image source={icTrash} style={styles.actionDelete} />
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </View>
               </View>
@@ -422,13 +467,18 @@ export const OrgUsersScreen = () => {
       <ConfirmModal
         visible={!!pendingDelete}
         title={`Delete ${pendingDelete?.length === 1 ? (isBroker ? 'broker' : 'agent') : `${pendingDelete?.length} ${tab}s`}?`}
-        message="This action cannot be undone."
+        message="Deleted users can be restored later from the Deleted filter."
         confirmLabel="Delete"
         danger
         loading={deleting}
         onConfirm={confirmDelete}
         onCancel={() => (deleting ? null : setPendingDelete(null))}
       />
+
+      <ConfirmModal {...rowActions.modalProps} />
+
+      <BulkUploadSheet {...brokerUpload.sheetProps} ownerId={orgId} />
+      <BulkUploadSheet {...agentUpload.sheetProps} />
     </ImageBackground>
   );
 };
@@ -652,6 +702,7 @@ const styles = StyleSheet.create({
     marginRight: scaleWidth(12),
   },
   checkboxOn: {backgroundColor: appColors.maroon},
+  checkboxDisabled: {opacity: 0.25},
   checkMark: {
     color: appColors.white,
     fontSize: scaleWidth(12),

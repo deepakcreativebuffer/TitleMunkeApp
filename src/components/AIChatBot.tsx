@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,19 +13,25 @@ import {
   Platform,
   Linking,
   Image,
+  Alert,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {appColors, typography, scaleWidth} from '../global';
-import {useAppSelector} from '../store';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { appColors, typography, scaleWidth } from '../global';
+import { useAppDispatch, useAppSelector } from '../store';
 import {
   isAuthenticatedSelector,
   userProfileSelector,
   userRoleSelector,
   currentSearchSelector,
+  regionSelector,
+  setRegion,
+  Region,
 } from '../slices';
-import {chatQuery} from '../api/chat.api';
-import {getDefaultAiModel} from '../api/llm.api';
-import {navigationRef} from '../navigators/navigationRef';
+import { askChatbot } from '../api/chat.api';
+import { needsSigning, resolveFileUrl } from '../api/files.api';
+import { getChatIdentity, getMyRoleDetails } from '../services/roleDetails';
+import { isAdminRole } from '../utils';
+import { navigationRef } from '../navigators/navigationRef';
 
 const icChatBot = require('../assets/images/ic-chatbot.png');
 
@@ -35,9 +41,11 @@ const HIDDEN_ROUTES = [
   'OnboardingScreen',
   'LoginScreen',
   'ForgotPassword',
+  'AccountLocked',
   'SearchMap',
   'NearbyMap',
   'PropertyReport',
+  'NycProperty',
   'Messages',
   'Chat',
   'NewChat',
@@ -68,6 +76,89 @@ const GREETING: ChatMessage = {
   text: "Hi 👋 I'm your AI Property Assistant! Type an address, PIN, or question below to begin your search.",
 };
 
+const REGION_LABEL: Record<Region, string> = {
+  pa: 'Pennsylvania',
+  ny: 'New York',
+};
+
+// ---- Answer formatting (web renderFormattedText) ----
+// **bold**, [label](url), bare http(s)/www links. URL-ish labels and bare
+// links render as "Source URL ↗"; "Proof URL:" / "Source URL:" prefixes are
+// stripped.
+const LINK_RE =
+  /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))|(https?:\/\/[^\s<]+[^<.,:;"')\]\s])|(www\.[^\s<]+[^<.,:;"')\]\s])/gi;
+
+// Source files often live in the private report bucket: sign S3 links first
+// (raw ones return 403), open anything else as-is.
+const openLink = async (url: string) => {
+  try {
+    const target = needsSigning(url) ? await resolveFileUrl(url) : url;
+    await Linking.openURL(target);
+  } catch {
+    Alert.alert('Unable to open', 'This source link could not be opened.');
+  }
+};
+
+const renderBold = (str: string, key: string, style: any) => {
+  if (!str.includes('**')) {
+    return str;
+  }
+  return str.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith('**') && part.endsWith('**') && part.length >= 4 ? (
+      <Text key={`${key}-b${i}`} style={style}>
+        {part.slice(2, -2)}
+      </Text>
+    ) : (
+      part
+    ),
+  );
+};
+
+const FormattedText = ({ text, isUser }: { text: string; isUser: boolean }) => {
+  const clean = (text || '').replace(/(?:Proof|Source)\s*URL\s*:\s*/gi, '');
+  const linkStyle = isUser ? styles.linkUser : styles.linkBot;
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  LINK_RE.lastIndex = 0;
+  while ((m = LINK_RE.exec(clean)) !== null) {
+    if (m.index > last) {
+      parts.push(
+        renderBold(clean.slice(last, m.index), `t${last}`, styles.bold),
+      );
+    }
+    let url = '';
+    let label = 'Source URL ↗';
+    if (m[1]) {
+      url = m[3];
+      const raw = m[2] ?? '';
+      const lower = raw.toLowerCase();
+      const urlLabel =
+        !raw ||
+        /^(https?:\/\/|www\.)/i.test(raw) ||
+        lower.includes('proof url') ||
+        lower.includes('source url');
+      if (!urlLabel) {
+        label = raw.replace(/\*\*/g, '');
+      }
+    } else if (m[4]) {
+      url = m[4];
+    } else if (m[5]) {
+      url = `https://${m[5]}`;
+    }
+    parts.push(
+      <Text key={`l${m.index}`} style={linkStyle} onPress={() => openLink(url)}>
+        {label}
+      </Text>,
+    );
+    last = LINK_RE.lastIndex;
+  }
+  if (last < clean.length) {
+    parts.push(renderBold(clean.slice(last), `t${last}`, styles.bold));
+  }
+  return <Text style={isUser ? styles.textUser : styles.textBot}>{parts}</Text>;
+};
+
 // Floating "Munke Assist" chatbot, mirroring the web widget. Mounted once at the
 // app root; only shows when the user is authenticated.
 export const AIChatBot = () => {
@@ -78,9 +169,10 @@ export const AIChatBot = () => {
   const search = useAppSelector(currentSearchSelector);
   // The in-progress bar is only on screen while a search is actively running —
   // match that exactly so the chat button doesn't float when no bar is shown.
-  const searchBarVisible =
-    !!search.searchId && search.status === 'IN_PROGRESS';
+  const searchBarVisible = !!search.searchId && search.status === 'IN_PROGRESS';
   const userId = profile?.sub ?? '';
+  const dispatch = useAppDispatch();
+  const region = useAppSelector(regionSelector);
 
   // Track the active top-level route so we can hide on certain screens and know
   // whether the floating tab bar is on screen.
@@ -113,31 +205,44 @@ export const AIChatBot = () => {
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([GREETING]);
   const [pending, setPending] = useState(false);
-  const modelRef = useRef<string | undefined>(undefined);
   const scrollRef = useRef<ScrollView>(null);
 
-  // Fetch the admin's default AI model once we know the user (same as the web).
+  // A different user must never see the previous user's conversation; warm
+  // up their DB id (web user context) so the first question carries it.
   useEffect(() => {
-    if (!userId) {
-      return;
+    setMessages([GREETING]);
+    setInput('');
+    setPending(false);
+    if (userId) {
+      getMyRoleDetails();
     }
-    let alive = true;
-    getDefaultAiModel(userId, userType)
-      .then((res: any) => {
-        if (alive) {
-          modelRef.current = res?.[0]?.data?.llm_name;
-        }
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [userId, userType]);
+  }, [userId]);
+
+  // PA ⇄ NY: same persisted region the rest of the app will use (web
+  // `search_region_is_ny`). Tell the user which dataset answers from now on.
+  const switchRegion = useCallback(
+    (next: Region) => {
+      if (next === region || pending) {
+        return;
+      }
+      dispatch(setRegion(next));
+      setMessages(prev => [
+        ...prev,
+        {
+          from: 'bot',
+          text: `Switched to ${REGION_LABEL[next]}. I'll answer using ${
+            next === 'ny' ? 'New York City' : 'Pennsylvania'
+          } property records.`,
+        },
+      ]);
+    },
+    [region, pending, dispatch],
+  );
 
   useEffect(() => {
     if (open) {
       requestAnimationFrame(() =>
-        scrollRef.current?.scrollToEnd({animated: true}),
+        scrollRef.current?.scrollToEnd({ animated: true }),
       );
     }
   }, [messages, open]);
@@ -147,16 +252,13 @@ export const AIChatBot = () => {
     if (!question || pending) {
       return;
     }
-    setMessages(prev => [...prev, {from: 'user', text: question}]);
+    setMessages(prev => [...prev, { from: 'user', text: question }]);
     setInput('');
     setPending(true);
     try {
-      const data = await chatQuery({
-        question,
-        userId,
-        userType,
-        modelName: modelRef.current,
-      });
+      // userType + DB id (`user_db_id || id`), else the Cognito sub.
+      const who = await getChatIdentity();
+      const data = await askChatbot({ region, question, ...who });
       setMessages(prev => [
         ...prev,
         {
@@ -178,9 +280,14 @@ export const AIChatBot = () => {
     } finally {
       setPending(false);
     }
-  }, [input, pending, userId, userType]);
+  }, [input, pending, region]);
 
-  if (!isAuthenticated || (topRoute && HIDDEN_ROUTES.includes(topRoute))) {
+  // Hidden for admins, like the web Layout (`userType !== 'admin'`).
+  if (
+    !isAuthenticated ||
+    isAdminRole(userType) ||
+    (topRoute && HIDDEN_ROUTES.includes(topRoute))
+  ) {
     return null;
   }
 
@@ -189,8 +296,9 @@ export const AIChatBot = () => {
       {/* Floating launcher button */}
       <TouchableOpacity
         activeOpacity={0.9}
-        style={[styles.fab, {bottom: fabBottom}]}
-        onPress={() => setOpen(true)}>
+        style={[styles.fab, { bottom: fabBottom }]}
+        onPress={() => setOpen(true)}
+      >
         <Image source={icChatBot} style={styles.fabIcon} />
       </TouchableOpacity>
 
@@ -198,7 +306,8 @@ export const AIChatBot = () => {
         visible={open}
         transparent
         animationType="slide"
-        onRequestClose={() => setOpen(false)}>
+        onRequestClose={() => setOpen(false)}
+      >
         <TouchableWithoutFeedback onPress={() => setOpen(false)}>
           <View style={styles.backdrop} />
         </TouchableWithoutFeedback>
@@ -206,15 +315,42 @@ export const AIChatBot = () => {
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.kav}
-          pointerEvents="box-none">
+          pointerEvents="box-none"
+        >
           <View
-            style={[styles.panel, {marginBottom: insets.bottom + scaleWidth(16)}]}>
+            style={[
+              styles.panel,
+              { marginBottom: insets.bottom + scaleWidth(16) },
+            ]}
+          >
             {/* Header */}
             <View style={styles.header}>
               <Text style={styles.headerTitle}>Munke Assist</Text>
+              {/* PA / NY data source (same switch as the web's region) */}
+              <View style={styles.regionToggle}>
+                {(['pa', 'ny'] as Region[]).map(r => {
+                  const on = region === r;
+                  return (
+                    <TouchableOpacity
+                      key={r}
+                      activeOpacity={0.85}
+                      disabled={pending}
+                      onPress={() => switchRegion(r)}
+                      style={[styles.regionChip, on && styles.regionChipOn]}
+                    >
+                      <Text
+                        style={[styles.regionText, on && styles.regionTextOn]}
+                      >
+                        {r.toUpperCase()}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
               <TouchableOpacity
-                hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
-                onPress={() => setOpen(false)}>
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                onPress={() => setOpen(false)}
+              >
                 <Text style={styles.headerClose}>✕</Text>
               </TouchableOpacity>
             </View>
@@ -224,33 +360,32 @@ export const AIChatBot = () => {
               ref={scrollRef}
               style={styles.messages}
               contentContainerStyle={styles.messagesContent}
-              keyboardShouldPersistTaps="handled">
+              keyboardShouldPersistTaps="handled"
+            >
               {messages.map((m, i) => (
                 <View
                   key={i}
                   style={[
                     styles.row,
                     m.from === 'user' ? styles.rowRight : styles.rowLeft,
-                  ]}>
+                  ]}
+                >
                   <View
                     style={[
                       styles.bubble,
                       m.from === 'user' ? styles.bubbleUser : styles.bubbleBot,
-                    ]}>
-                    <Text
-                      style={
-                        m.from === 'user'
-                          ? styles.textUser
-                          : styles.textBot
-                      }>
-                      {m.text}
-                    </Text>
+                    ]}
+                  >
+                    <FormattedText text={m.text} isUser={m.from === 'user'} />
                     {m.from === 'bot' && m.source ? (
-                      <Text
-                        style={styles.sourceLink}
-                        onPress={() => Linking.openURL(m.source!)}>
-                        {m.source}
-                      </Text>
+                      <View style={styles.sourceRow}>
+                        <Text
+                          style={styles.sourceLink}
+                          onPress={() => openLink(m.source!)}
+                        >
+                          Source URL ↗
+                        </Text>
+                      </View>
                     ) : null}
                   </View>
                 </View>
@@ -270,7 +405,7 @@ export const AIChatBot = () => {
                 style={styles.input}
                 value={input}
                 onChangeText={setInput}
-                placeholder="Type here..."
+                placeholder={`Ask about ${REGION_LABEL[region]} properties…`}
                 placeholderTextColor={appColors.gray}
                 returnKeyType="send"
                 onSubmitEditing={handleSend}
@@ -280,7 +415,8 @@ export const AIChatBot = () => {
                 activeOpacity={0.9}
                 style={[styles.sendBtn, pending && styles.sendBtnDisabled]}
                 disabled={pending}
-                onPress={handleSend}>
+                onPress={handleSend}
+              >
                 <Text style={styles.sendText}>Send</Text>
               </TouchableOpacity>
             </View>
@@ -302,7 +438,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#3d2014',
-    shadowOffset: {width: 0, height: 6},
+    shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.25,
     shadowRadius: 10,
     elevation: 6,
@@ -322,7 +458,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     backgroundColor: 'rgba(0,0,0,0.25)',
   },
-  kav: {flex: 1, justifyContent: 'flex-end'},
+  kav: { flex: 1, justifyContent: 'flex-end' },
   panel: {
     marginHorizontal: scaleWidth(14),
     height: scaleWidth(440),
@@ -330,7 +466,7 @@ const styles = StyleSheet.create({
     borderRadius: scaleWidth(18),
     overflow: 'hidden',
     shadowColor: '#3d2014',
-    shadowOffset: {width: 0, height: 10},
+    shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.2,
     shadowRadius: 20,
     elevation: 10,
@@ -343,27 +479,77 @@ const styles = StyleSheet.create({
     paddingHorizontal: scaleWidth(16),
     paddingVertical: scaleWidth(13),
   },
-  headerTitle: {...typography(700, 16, 'white'), fontWeight: '700'},
-  headerClose: {color: appColors.white, fontSize: scaleWidth(16)},
-  messages: {flex: 1, backgroundColor: appColors.white},
-  messagesContent: {padding: scaleWidth(14), gap: scaleWidth(10)},
-  row: {flexDirection: 'row'},
-  rowLeft: {justifyContent: 'flex-start'},
-  rowRight: {justifyContent: 'flex-end'},
+  headerTitle: { flex: 1, ...typography(700, 16, 'white'), fontWeight: '700' },
+  regionToggle: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    borderRadius: scaleWidth(9),
+    padding: 2,
+    marginRight: scaleWidth(14),
+  },
+  regionChip: {
+    paddingHorizontal: scaleWidth(10),
+    paddingVertical: scaleWidth(4),
+    borderRadius: scaleWidth(7),
+  },
+  regionChipOn: { backgroundColor: appColors.white },
+  regionText: {
+    ...typography(700, 11, 'white'),
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  regionTextOn: { color: appColors.maroon },
+  headerClose: { color: appColors.white, fontSize: scaleWidth(16) },
+  messages: { flex: 1, backgroundColor: appColors.white },
+  messagesContent: { padding: scaleWidth(14), gap: scaleWidth(10) },
+  row: { flexDirection: 'row' },
+  rowLeft: { justifyContent: 'flex-start' },
+  rowRight: { justifyContent: 'flex-end' },
   bubble: {
     maxWidth: '80%',
     borderRadius: scaleWidth(16),
     paddingHorizontal: scaleWidth(12),
     paddingVertical: scaleWidth(9),
   },
-  bubbleUser: {backgroundColor: appColors.maroon, borderBottomRightRadius: scaleWidth(4)},
-  bubbleBot: {backgroundColor: '#F5F0EC', borderBottomLeftRadius: scaleWidth(4)},
-  textUser: {...typography('regular', 14, 'white'), lineHeight: scaleWidth(20)},
-  textBot: {...typography('regular', 14, 'coffeeDark'), lineHeight: scaleWidth(20)},
-  sourceLink: {
-    ...typography('regular', 12, 'maroonLink'),
+  bubbleUser: {
+    backgroundColor: appColors.maroon,
+    borderBottomRightRadius: scaleWidth(4),
+  },
+  bubbleBot: {
+    backgroundColor: '#F5F0EC',
+    borderBottomLeftRadius: scaleWidth(4),
+  },
+  textUser: {
+    ...typography('regular', 14, 'white'),
+    lineHeight: scaleWidth(20),
+  },
+  textBot: {
+    ...typography('regular', 14, 'coffeeDark'),
+    lineHeight: scaleWidth(20),
+  },
+  bold: { fontWeight: '700' },
+  // Same link colours as the web widget.
+  linkBot: {
+    color: '#2563eb',
+    fontWeight: '600',
     textDecorationLine: 'underline',
-    marginTop: scaleWidth(6),
+  },
+  linkUser: {
+    color: '#fef08a',
+    fontWeight: '500',
+    textDecorationLine: 'underline',
+  },
+  sourceRow: {
+    marginTop: scaleWidth(8),
+    paddingTop: scaleWidth(6),
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(156,163,175,0.5)',
+  },
+  sourceLink: {
+    ...typography(600, 12, 'coffeeDark'),
+    fontWeight: '600',
+    color: '#2563eb',
+    textDecorationLine: 'underline',
   },
   inputBar: {
     flexDirection: 'row',
@@ -392,6 +578,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendBtnDisabled: {opacity: 0.6},
-  sendText: {...typography(600, 14, 'white'), fontWeight: '600'},
+  sendBtnDisabled: { opacity: 0.6 },
+  sendText: { ...typography(600, 14, 'white'), fontWeight: '600' },
 });

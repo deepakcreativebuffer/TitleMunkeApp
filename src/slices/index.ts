@@ -76,3 +76,17 @@ export {
   loadingHistorySelector,
   oneToOneWithSelector,
 } from './messaging.slice';
+
+export {default as regionSlice} from './region.slice';
+export {setRegion, isNYRegionSelector, regionSelector} from './region.slice';
+export type {Region} from './region.slice';
+
+export {default as nycReportSlice} from './nycReport.slice';
+export {
+  jobStarted,
+  jobFinished,
+  pruneFinishedJobs,
+  nycJobsSelector,
+  nycJobSelector,
+} from './nycReport.slice';
+export type {NycReportJob, NycJobStatus} from './nycReport.slice';

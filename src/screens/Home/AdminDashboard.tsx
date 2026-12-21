@@ -1,4 +1,4 @@
-import React, {useCallback, useMemo, useState} from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,23 +11,25 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {useNavigation} from '@react-navigation/native';
-import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
-import {appColors, typography, scaleWidth} from '../../global';
-import {AppStackParamList} from '../../types';
-import {useDrawer} from '../../context/DrawerContext';
-import {useAppSelector} from '../../store';
-import {userProfileSelector} from '../../slices';
-import {useFetch, usePaginatedFetch} from '../../hooks';
-import {CurrentUserAvatar} from '../../components/CurrentUserAvatar';
-import {shareCsvInApp} from '../../utils/documents';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { appColors, typography, scaleWidth } from '../../global';
+import { AppStackParamList } from '../../types';
+import { useDrawer } from '../../context/DrawerContext';
+import { useAppSelector } from '../../store';
+import { userProfileSelector } from '../../slices';
+import { useFetch } from '../../hooks';
+import { CurrentUserAvatar } from '../../components/CurrentUserAvatar';
+import { shareCsvInApp } from '../../utils/documents';
 import {
-  getAdminMetrics,
-  listOrganisations,
-  listBrokersForAdmin,
-  listAgentsForAdmin,
-} from '../../api/userAdmin.api';
+  BUSINESS,
+  BusinessKind,
+  BusinessRow,
+  businessDetailRoute,
+  extractBusinessPage,
+  fetchMetrics,
+} from './businessLists';
 
 const gridBg = require('../../assets/images/grid-bg.png');
 const icMenu = require('../../assets/images/ic-menu.png');
@@ -40,61 +42,23 @@ const icDownload = require('../../assets/images/ic-download.png');
 type TabKey = 'organisation' | 'broker' | 'agent';
 
 const TIME_FILTERS = [
-  {key: 'all_time', label: 'All Time'},
-  {key: 'this_month', label: 'This Month'},
-  {key: 'this_week', label: 'This Week'},
+  { key: 'all_time', label: 'All Time' },
+  { key: 'this_month', label: 'This Month' },
+  { key: 'this_week', label: 'This Week' },
 ];
 
-const fmtDate = (raw?: string | number): string => {
-  if (!raw) {
-    return 'N/A';
-  }
-  const d = new Date(raw);
-  if (isNaN(d.getTime())) {
-    return String(raw);
-  }
-  return d.toLocaleString('en-US', {
-    month: '2-digit',
-    day: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+const TAB_KIND: Record<TabKey, BusinessKind> = {
+  organisation: 'adminOrg',
+  broker: 'adminBroker',
+  agent: 'adminAgent',
 };
 
-// Pull rows + pagination cursor out of an admin list response. Organisations
-// come back as { updatedOrganisations, nextToken }; brokers/agents as
-// { items, nextToken }.
-const extractAdminPage = (
-  res: any,
-): {items: any[]; nextToken: string | null} => {
-  const items =
-    res?.updatedOrganisations ??
-    res?.items ??
-    res?.data?.items ??
-    res?.data ??
-    (Array.isArray(res) ? res : []);
-  const nextToken = res?.nextToken ?? res?.data?.nextToken ?? null;
-  return {items, nextToken};
-};
-
-// Load more when the scroll position gets within this many px of the bottom.
-const LOAD_MORE_THRESHOLD = 320;
-
-const statusMeta = (status?: string): {bg: string; color: string} => {
-  const s = String(status ?? '').toUpperCase();
-  if (s === 'ACTIVE') {
-    return {bg: 'rgba(30,135,75,0.12)', color: appColors.success};
-  }
-  if (s === 'DELETED') {
-    return {bg: 'rgba(193,52,52,0.12)', color: appColors.error};
-  }
-  return {bg: 'rgba(169,130,28,0.15)', color: appColors.warning};
-};
+// Like the web dashboard: 5 rows per tab, "View More" opens the full list.
+const DASHBOARD_LIMIT = 5;
 
 export const AdminDashboard = () => {
   const insets = useSafeAreaInsets();
-  const {openDrawer} = useDrawer();
+  const { openDrawer } = useDrawer();
   const navigation =
     useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const profile = useAppSelector(userProfileSelector);
@@ -104,77 +68,60 @@ export const AdminDashboard = () => {
   const [tab, setTab] = useState<TabKey>('organisation');
 
   // KPIs
-  const metricsFetcher = useCallback(() => getAdminMetrics(filter), [filter]);
-  const {data: rawMetrics} = useFetch(metricsFetcher, [filter]);
+  // Web sends the user's timezone with every dashboard call.
+  const metricsFetcher = useCallback(
+    () => fetchMetrics('admin', filter),
+    [filter],
+  );
+  const { data: rawMetrics } = useFetch(metricsFetcher, [filter]);
   const m = useMemo(
     () => (rawMetrics as any)?.data ?? rawMetrics ?? {},
     [rawMetrics],
   );
   const kpis = [
-    {label: 'Total Organization', value: m.ORGANISATION ?? 0, icon: icPeople},
-    {label: 'Total Brokers', value: m.BROKER ?? 0, icon: icPeople},
-    {label: 'Total Agents', value: m.AGENT ?? 0, icon: icProfile},
-    {label: 'Total Counties', value: m.totalCounties ?? 0, icon: icList},
-    {label: 'Demo Requests', value: m.demoRequestCount ?? 0, icon: icClock},
+    { label: 'Total Organization', value: m.ORGANISATION ?? 0, icon: icPeople },
+    { label: 'Total Brokers', value: m.BROKER ?? 0, icon: icPeople },
+    { label: 'Total Agents', value: m.AGENT ?? 0, icon: icProfile },
+    { label: 'Total Counties', value: m.totalCounties ?? 0, icon: icList },
+    { label: 'Demo Requests', value: m.demoRequestCount ?? 0, icon: icClock },
   ];
 
-  // Business list per tab — paginated (loads more as the user scrolls). One
-  // paginator switches on tab + time filter; changing either reloads page one.
-  const {
-    items: rows,
-    loading,
-    loadingMore,
-    loadMore: loadMoreRows,
-  } = usePaginatedFetch(
-    token => {
-      const params = {
-        admin_dashboard_global_filter: filter,
-        ...(token ? {nextToken: token} : {}),
-      };
-      if (tab === 'organisation') {
-        return listOrganisations(params);
-      }
-      if (tab === 'broker') {
-        return listBrokersForAdmin(params);
-      }
-      return listAgentsForAdmin(params);
-    },
-    extractAdminPage,
-    [tab, filter],
+  // Business list for the active tab (first 5 rows, like the web).
+  const kind = TAB_KIND[tab];
+  const listFetcher = useCallback(
+    () =>
+      BUSINESS[kind]
+        .list({ filter, limit: DASHBOARD_LIMIT })
+        .then(res => extractBusinessPage(res).items.slice(0, DASHBOARD_LIMIT)),
+    [kind, filter],
   );
+  const { data: listData, loading } = useFetch<any[]>(listFetcher, [
+    kind,
+    filter,
+  ]);
+  const rows = useMemo(() => listData ?? [], [listData]);
 
   const totalBusiness =
     tab === 'organisation'
       ? m.organisationRevenueResults
       : tab === 'broker'
-        ? m.brokerRevenueResults
-        : m.agentRevenueResults;
+      ? m.brokerRevenueResults
+      : m.agentRevenueResults;
 
+  // Web dashboard CSV: the rows shown, with that table's columns.
   const onExport = useCallback(() => {
-    const headers = ['Sr. No.', 'Name', 'Status', 'Property Search', 'Business'];
-    const data = rows.map((r: any, i: number) => [
-      i + 1,
-      r.name ?? '',
-      r.status ?? '',
-      r.totalSearches ?? 0,
-      `$${r.revenue ?? 0}`,
-    ]);
-    shareCsvInApp(`admin-${tab}-${filter}.csv`, headers, data).catch(() =>
-      Alert.alert('Export failed', 'Could not generate the CSV.'),
-    );
-  }, [rows, tab, filter]);
+    const cfg = BUSINESS[kind];
+    shareCsvInApp(
+      `admin-${tab}-${filter}.csv`,
+      cfg.csvHeaders,
+      rows.map((r: any, i: number) => cfg.csvRow(r, i)),
+    ).catch(() => Alert.alert('Export failed', 'Could not generate the CSV.'));
+  }, [rows, tab, filter, kind]);
 
   const openDetail = (item: any) => {
-    const id = item.id ?? item.userId;
-    if (!id) {
-      return;
-    }
-    if (tab === 'broker') {
-      navigation.navigate('AdminBrokerDetails', {brokerId: id, name: item.name});
-    } else if (tab === 'agent') {
-      navigation.navigate('AgentDetails', {agentId: id, name: item.name});
-    } else {
-      navigation.navigate('OrgDetails', {orgId: id, name: item.name});
+    const target = businessDetailRoute(kind, item);
+    if (target) {
+      (navigation.navigate as any)(target.name, target.params);
     }
   };
 
@@ -187,34 +134,27 @@ export const AdminDashboard = () => {
       />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        scrollEventThrottle={16}
-        onScroll={e => {
-          const {layoutMeasurement, contentOffset, contentSize} =
-            e.nativeEvent;
-          const distanceToBottom =
-            contentSize.height - contentOffset.y - layoutMeasurement.height;
-          if (distanceToBottom < LOAD_MORE_THRESHOLD) {
-            loadMoreRows();
-          }
-        }}
         contentContainerStyle={[
           styles.scroll,
-          {paddingTop: insets.top + scaleWidth(10)},
-          {paddingBottom: insets.bottom + scaleWidth(110)},
-        ]}>
+          { paddingTop: insets.top + scaleWidth(10) },
+          { paddingBottom: insets.bottom + scaleWidth(110) },
+        ]}
+      >
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.iconBtnSquare}
             activeOpacity={0.8}
-            onPress={openDrawer}>
+            onPress={openDrawer}
+          >
             <Image source={icMenu} style={styles.headerIcon} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Dashboard</Text>
           <TouchableOpacity
             style={styles.iconBtnCircle}
             activeOpacity={0.8}
-            onPress={() => navigation.navigate('EditProfile')}>
+            onPress={() => navigation.navigate('EditProfile')}
+          >
             <CurrentUserAvatar
               size={scaleWidth(44)}
               fallbackIconStyle={styles.headerIcon}
@@ -233,7 +173,8 @@ export const AdminDashboard = () => {
                 key={f.key}
                 activeOpacity={0.85}
                 onPress={() => setFilter(f.key)}
-                style={[styles.timeChip, on && styles.timeChipOn]}>
+                style={[styles.timeChip, on && styles.timeChipOn]}
+              >
                 <Text style={[styles.timeText, on && styles.timeTextOn]}>
                   {f.label}
                 </Text>
@@ -268,13 +209,14 @@ export const AdminDashboard = () => {
                 key={t}
                 activeOpacity={0.85}
                 onPress={() => setTab(t)}
-                style={[styles.tabChip, active && styles.tabChipActive]}>
+                style={[styles.tabChip, active && styles.tabChipActive]}
+              >
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>
                   {t === 'organisation'
                     ? 'Organization'
                     : t === 'broker'
-                      ? 'Brokers'
-                      : 'Agents'}
+                    ? 'Brokers'
+                    : 'Agents'}
                 </Text>
               </TouchableOpacity>
             );
@@ -287,20 +229,32 @@ export const AdminDashboard = () => {
             <Text style={styles.businessLabel}>Total Business</Text>
             <Text style={styles.businessValue}>${totalBusiness ?? 0}</Text>
           </View>
-          <TouchableOpacity
-            style={styles.exportBtn}
-            activeOpacity={0.85}
-            onPress={onExport}>
-            <Image source={icDownload} style={styles.exportIcon} />
-            <Text style={styles.exportText}>CSV</Text>
-          </TouchableOpacity>
+          <View style={styles.actions}>
+            <TouchableOpacity
+              style={styles.exportBtn}
+              activeOpacity={0.85}
+              onPress={onExport}
+            >
+              <Image source={icDownload} style={styles.exportIcon} />
+              <Text style={styles.exportText}>CSV</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.exportBtn, styles.moreBtn]}
+              activeOpacity={0.85}
+              onPress={() =>
+                navigation.navigate('BusinessList', { kind, filter })
+              }
+            >
+              <Text style={styles.exportText}>View More</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* List */}
         {loading && rows.length === 0 ? (
           <ActivityIndicator
             color={appColors.maroon}
-            style={{marginTop: scaleWidth(30)}}
+            style={{ marginTop: scaleWidth(30) }}
           />
         ) : rows.length === 0 ? (
           <View style={styles.empty}>
@@ -308,56 +262,23 @@ export const AdminDashboard = () => {
           </View>
         ) : (
           <View style={styles.card}>
-            {rows.map((item: any, i: number) => {
-              const sMeta = statusMeta(item.status);
-              const sub =
-                tab === 'organisation'
-                  ? `${item.totalActiveCount ?? 0} members · ${item.totalSearches ?? 0} searches`
-                  : tab === 'broker'
-                    ? `${item.agentCount ?? 0} agents · ${item.totalSearches ?? 0} searches`
-                    : `${item.totalSearches ?? 0} property searches`;
-              return (
-                <View key={item.id ?? i}>
-                  {i > 0 ? <View style={styles.divider} /> : null}
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    style={styles.row}
-                    onPress={() => openDetail(item)}>
-                    <View style={styles.rowAvatar}>
-                      <Text style={styles.rowAvatarText}>
-                        {String(item.name ?? '?')
-                          .charAt(0)
-                          .toUpperCase()}
-                      </Text>
-                    </View>
-                    <View style={styles.rowBody}>
-                      <Text style={styles.rowName} numberOfLines={1}>
-                        {item.name ?? '—'}
-                      </Text>
-                      <Text style={styles.rowMeta} numberOfLines={1}>
-                        {sub}
-                      </Text>
-                    </View>
-                    <View style={styles.rowRight}>
-                      <View style={[styles.pill, {backgroundColor: sMeta.bg}]}>
-                        <Text style={[styles.pillText, {color: sMeta.color}]}>
-                          {String(item.status ?? '').toUpperCase() || '—'}
-                        </Text>
-                      </View>
-                      <Text style={styles.rowBiz}>${item.revenue ?? 0}</Text>
-                    </View>
-                  </TouchableOpacity>
-                </View>
-              );
-            })}
+            {rows.map((item: any, i: number) => (
+              <View key={item.id ?? i}>
+                {i > 0 ? <View style={styles.divider} /> : null}
+                <BusinessRow
+                  kind={kind}
+                  item={item}
+                  index={i}
+                  onPress={
+                    businessDetailRoute(kind, item)
+                      ? () => openDetail(item)
+                      : undefined
+                  }
+                />
+              </View>
+            ))}
           </View>
         )}
-        {loadingMore ? (
-          <ActivityIndicator
-            color={appColors.maroon}
-            style={{marginTop: scaleWidth(16)}}
-          />
-        ) : null}
       </ScrollView>
     </ImageBackground>
   );
@@ -365,15 +286,15 @@ export const AdminDashboard = () => {
 
 const shadow = {
   shadowColor: '#3d2014',
-  shadowOffset: {width: 0, height: 8},
+  shadowOffset: { width: 0, height: 8 },
   shadowOpacity: 0.08,
   shadowRadius: 16,
   elevation: 3,
 };
 
 const styles = StyleSheet.create({
-  bg: {flex: 1, backgroundColor: appColors.background},
-  scroll: {paddingHorizontal: scaleWidth(20)},
+  bg: { flex: 1, backgroundColor: appColors.background },
+  scroll: { paddingHorizontal: scaleWidth(20) },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -403,14 +324,14 @@ const styles = StyleSheet.create({
     height: scaleWidth(20),
     tintColor: appColors.coffeeDark,
   },
-  headerTitle: {...typography(700, 18, 'coffeeDark'), fontWeight: '700'},
+  headerTitle: { ...typography(700, 18, 'coffeeDark'), fontWeight: '700' },
   greeting: {
     ...typography(700, 22, 'coffeeDark'),
     fontWeight: '700',
     marginBottom: scaleWidth(14),
   },
 
-  timeRow: {flexDirection: 'row', marginBottom: scaleWidth(16)},
+  timeRow: { flexDirection: 'row', marginBottom: scaleWidth(16) },
   timeChip: {
     paddingHorizontal: scaleWidth(16),
     paddingVertical: scaleWidth(9),
@@ -420,9 +341,12 @@ const styles = StyleSheet.create({
     borderWidth: 1.4,
     borderColor: appColors.inputBorder,
   },
-  timeChipOn: {backgroundColor: appColors.maroon, borderColor: appColors.maroon},
-  timeText: {...typography(500, 13, 'coffeeDark'), fontWeight: '500'},
-  timeTextOn: {color: appColors.white},
+  timeChipOn: {
+    backgroundColor: appColors.maroon,
+    borderColor: appColors.maroon,
+  },
+  timeText: { ...typography(500, 13, 'coffeeDark'), fontWeight: '500' },
+  timeTextOn: { color: appColors.white },
 
   kpiGrid: {
     flexDirection: 'row',
@@ -466,7 +390,11 @@ const styles = StyleSheet.create({
     marginTop: scaleWidth(8),
   },
 
-  tabs: {flexDirection: 'row', marginTop: scaleWidth(4), marginBottom: scaleWidth(14)},
+  tabs: {
+    flexDirection: 'row',
+    marginTop: scaleWidth(4),
+    marginBottom: scaleWidth(14),
+  },
   tabChip: {
     paddingHorizontal: scaleWidth(18),
     paddingVertical: scaleWidth(10),
@@ -475,9 +403,9 @@ const styles = StyleSheet.create({
     backgroundColor: appColors.white,
     ...shadow,
   },
-  tabChipActive: {backgroundColor: appColors.maroon},
-  tabText: {...typography(600, 13, 'coffeeDark'), fontWeight: '600'},
-  tabTextActive: {color: appColors.white},
+  tabChipActive: { backgroundColor: appColors.maroon },
+  tabText: { ...typography(600, 13, 'coffeeDark'), fontWeight: '600' },
+  tabTextActive: { color: appColors.white },
 
   businessRow: {
     flexDirection: 'row',
@@ -485,13 +413,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: scaleWidth(12),
   },
-  businessLeft: {flexDirection: 'row', alignItems: 'baseline'},
+  businessLeft: { flexDirection: 'row', alignItems: 'baseline' },
   businessLabel: {
     ...typography(700, 16, 'coffeeDark'),
     fontWeight: '700',
     marginRight: scaleWidth(10),
   },
-  businessValue: {...typography(700, 18, 'maroon'), fontWeight: '700'},
+  businessValue: { ...typography(700, 18, 'maroon'), fontWeight: '700' },
   exportBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -508,7 +436,9 @@ const styles = StyleSheet.create({
     tintColor: appColors.coffeeDark,
     marginRight: scaleWidth(6),
   },
-  exportText: {...typography(600, 12, 'coffeeDark'), fontWeight: '600'},
+  exportText: { ...typography(600, 12, 'coffeeDark'), fontWeight: '600' },
+  actions: { flexDirection: 'row', alignItems: 'center' },
+  moreBtn: { marginLeft: scaleWidth(8) },
 
   card: {
     backgroundColor: appColors.white,
@@ -516,34 +446,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: scaleWidth(16),
     ...shadow,
   },
-  divider: {height: 1, backgroundColor: '#F1EDEA'},
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: scaleWidth(14),
-  },
-  rowAvatar: {
-    width: scaleWidth(40),
-    height: scaleWidth(40),
-    borderRadius: scaleWidth(40),
-    backgroundColor: appColors.maroon,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: scaleWidth(12),
-  },
-  rowAvatarText: {...typography(700, 16, 'white'), fontWeight: '700'},
-  rowBody: {flex: 1, paddingRight: scaleWidth(8)},
-  rowName: {...typography(600, 15, 'coffeeDark'), fontWeight: '600'},
-  rowMeta: {...typography('regular', 12, 'gray'), marginTop: scaleWidth(3)},
-  rowRight: {alignItems: 'flex-end'},
-  pill: {
-    borderRadius: scaleWidth(8),
-    paddingHorizontal: scaleWidth(8),
-    paddingVertical: scaleWidth(3),
-  },
-  pillText: {...typography(700, 10, 'success'), fontWeight: '700', letterSpacing: 0.3},
-  rowBiz: {...typography(600, 13, 'coffeeDark'), fontWeight: '600', marginTop: scaleWidth(5)},
+  divider: { height: 1, backgroundColor: '#F1EDEA' },
 
-  empty: {alignItems: 'center', paddingVertical: scaleWidth(36)},
-  emptyText: {...typography('regular', 14, 'gray')},
+  empty: { alignItems: 'center', paddingVertical: scaleWidth(36) },
+  emptyText: { ...typography('regular', 14, 'gray') },
 });

@@ -160,3 +160,4 @@ export function usePaginatedFetch(
     loadMore,
   };
 }
+export {useAddressSuggestions} from './useAddressSuggestions';

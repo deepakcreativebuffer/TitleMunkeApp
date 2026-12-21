@@ -17,7 +17,8 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {appColors, typography, scaleWidth} from '../../global';
 import {AppScreenProps} from '../../types';
 import {useAppSelector} from '../../store';
-import {userProfileSelector} from '../../slices';
+import {userProfileSelector, userRoleSelector} from '../../slices';
+import {isAdminRole, isOrgRole} from '../../utils';
 import {useFetch} from '../../hooks';
 import {
   createUserByAdmin,
@@ -27,6 +28,8 @@ import {
   updateAdminFromAdmin,
   getOrgBrokersList,
 } from '../../api/userAdmin.api';
+import {StatePicker} from '../../components/StatePicker';
+import {DEFAULT_STATE} from '../../utils/usStates';
 
 const gridBg = require('../../assets/images/grid-bg.png');
 const icChevron = require('../../assets/images/ic-chevron.png');
@@ -57,6 +60,10 @@ export const AddOrgUserScreen = ({
         ? 'Admin'
         : 'Agent';
   const orgId = useAppSelector(userProfileSelector)?.sub;
+  // Who is adding: an admin (web AddAdminModal from admin Users) or an org.
+  const currentRole = useAppSelector(userRoleSelector);
+  const byAdmin = isAdminRole(currentRole);
+  const byOrg = isOrgRole(currentRole);
 
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
@@ -64,13 +71,15 @@ export const AddOrgUserScreen = ({
     user?.teamStrength ? String(user.teamStrength) : '',
   );
   const [message, setMessage] = useState('');
+  // Web AddAdminModal: State on create only (every user type), default New York.
+  const [state, setState] = useState(DEFAULT_STATE);
   const [brokerId, setBrokerId] = useState(user?.brokerId ?? '');
   const [brokerOpen, setBrokerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Broker picker (only when adding an agent).
-  const showBrokerPicker = isAgent && !isEdit;
+  // Broker picker when an org adds an agent (web hides it for admins).
+  const showBrokerPicker = isAgent && !isEdit && !byAdmin;
   const brokersFetcher = useCallback(
     () => (showBrokerPicker ? getOrgBrokersList({limit: 100}) : Promise.resolve(null)),
     [showBrokerPicker],
@@ -134,8 +143,10 @@ export const AddOrgUserScreen = ({
           name: name.trim(),
           email: email.trim(),
           userType: kind,
-          organisationId: orgId,
+          // Web sends organisationId only when an organisation adds.
+          ...(byOrg ? {organisationId: orgId} : {}),
           planType: 'EXPLORE_PLAN',
+          state,
           ...(message.trim() ? {message: message.trim()} : {}),
           ...(isBroker ? {teamStrength: teamStrength.trim()} : {}),
           ...(isAgent ? {brokerId} : {}),
@@ -206,7 +217,12 @@ export const AddOrgUserScreen = ({
             />
             {isEdit ? (
               <Text style={styles.hint}>Email can’t be changed.</Text>
-            ) : null}
+            ) : (
+              <>
+                <Text style={styles.label}>Select State</Text>
+                <StatePicker value={state} onChange={setState} disabled={saving} />
+              </>
+            )}
 
             {isBroker ? (
               <>
@@ -296,6 +312,11 @@ export const AddOrgUserScreen = ({
               </>
             ) : null}
 
+            {byAdmin && !isAdmin && !isEdit ? (
+              <Text style={styles.note}>
+                {`Note: The ${kind} will get the explore plan.`}
+              </Text>
+            ) : null}
             {error ? <Text style={styles.error}>{error}</Text> : null}
 
             <TouchableOpacity
@@ -325,6 +346,11 @@ const shadow = {
 };
 
 const styles = StyleSheet.create({
+  note: {
+    ...typography('regular', 12, 'coffeeLight'),
+    fontStyle: 'italic',
+    marginTop: scaleWidth(10),
+  },
   flex: {flex: 1},
   bg: {flex: 1, backgroundColor: appColors.background},
   scroll: {paddingHorizontal: scaleWidth(20)},

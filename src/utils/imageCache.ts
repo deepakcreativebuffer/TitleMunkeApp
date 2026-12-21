@@ -1,4 +1,5 @@
 import ReactNativeBlobUtil from 'react-native-blob-util';
+import {getSignedUrlForObject} from '../api/files.api';
 
 /**
  * Local disk cache for chat images, keyed by the STABLE S3 `file_key` (not the
@@ -48,11 +49,32 @@ export const seedCachedImageUri = async (
   }
 };
 
+// Download `url` to `path`; true on a 2xx, otherwise the partial file is removed.
+const downloadTo = async (path: string, url: string): Promise<boolean> => {
+  try {
+    const res = await ReactNativeBlobUtil.config({path, timeout: 60000}).fetch(
+      'GET',
+      url,
+    );
+    const status = res.info?.()?.status;
+    if (status && status >= 200 && status < 300) {
+      return true;
+    }
+  } catch {
+    /* fall through */
+  }
+  await ReactNativeBlobUtil.fs.unlink(path).catch(() => {});
+  return false;
+};
+
 // Return a local file:// uri for the image, downloading it once if needed.
-// Falls back to the remote `url` if the download fails.
+// Media lives in a private bucket: when the message carried no signed URL (or
+// it expired), a fresh one is requested for the key via
+// /get-signed-url-for-object (default bucket = chat media). Falls back to the
+// given `url` if everything fails.
 export const getCachedImageUri = (
   fileKey: string,
-  url: string,
+  url?: string | null,
 ): Promise<string> => {
   const cached = memCache[fileKey];
   if (cached) {
@@ -72,24 +94,18 @@ export const getCachedImageUri = (
       }
       // Ensure the cache dir exists (mkdir throws if it already does).
       await ReactNativeBlobUtil.fs.mkdir(DIR).catch(() => {});
-      const res = await ReactNativeBlobUtil.config({path, timeout: 60000}).fetch(
-        'GET',
-        url,
-      );
-      const status = res.info?.()?.status;
-      if (status && status >= 200 && status < 300) {
-        memCache[fileKey] = `file://${res.path()}`;
-        return memCache[fileKey];
+      let ok = !!url && (await downloadTo(path, url));
+      if (!ok) {
+        const signed = await getSignedUrlForObject(fileKey).catch(() => null);
+        ok = !!signed && (await downloadTo(path, signed));
       }
-      // Non-2xx (e.g. expired URL) — drop the partial file, use remote.
-      try {
-        await ReactNativeBlobUtil.fs.unlink(path);
-      } catch {
-        /* ignore */
+      if (ok) {
+        memCache[fileKey] = `file://${path}`;
+        return memCache[fileKey] as string;
       }
-      return url;
+      return url ?? '';
     } catch {
-      return url;
+      return url ?? '';
     } finally {
       delete inflight[fileKey];
     }

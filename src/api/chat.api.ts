@@ -1,8 +1,12 @@
-import axios from 'axios';
-import {CHAT_API_URL} from '../static';
+import api from './api';
+import {CHAT_API_URL_NY, CHAT_API_URL_PA} from '../static';
+import type {Region} from '../slices/region.slice';
 
-// "Munke Assist" AI chatbot. Like the web, this is a standalone Lambda URL
-// (not the usersAdmin host), so we use a bare axios call with no interceptors.
+// "Munke Assist" AI chatbot — same endpoints and payloads as the web
+// (title-munke src/components/service/chat.js + common/AIChatBot.jsx).
+// Requests go through the shared `api` client with an absolute URL, so they
+// carry `Authorization: Bearer <idToken>` + `X-Access-Token` (web makeHeaders)
+// and get the silent 401 token-refresh retry. The client unwraps `res.data`.
 
 export interface ChatResponse {
   answer?: string;
@@ -10,34 +14,49 @@ export interface ChatResponse {
   [key: string]: unknown;
 }
 
-// Maps the user's cognito group/role to the id key the chat API expects.
-export const CHAT_USER_KEYS: Record<string, string> = {
+// Role → id key in the PA payload (web `userKeys`).
+const PA_USER_KEYS: Record<string, string> = {
   individual: 'user_id',
   agent: 'agent_id',
   broker: 'broker_id',
+  organisation: 'organisation_id',
+  admin: 'admin_id',
+};
+// NY uses `org_id` for organisations (web `nyUserKeys`).
+const NY_USER_KEYS: Record<string, string> = {
+  ...PA_USER_KEYS,
+  organisation: 'org_id',
 };
 
-// Send a user question. `userType` is the cognito group (e.g. 'broker'),
-// `userId` the cognito sub, `modelName` the admin's default LLM.
-export const chatQuery = (params: {
+// Answers can take a while (retrieval + LLM).
+const CHAT_TIMEOUT = 60000;
+
+/**
+ * Ask the chatbot for the selected region.
+ * - PA: POST /chatbot/pennsylvania/ {action:'query', question, <idKey>, userType, top_k:5}
+ * - NY: POST /chatbot/ask          {question, <nyIdKey>}
+ * `userId` is the user's DB id (`user_db_id || id` from their details),
+ * falling back to the Cognito sub — same resolution as the web.
+ */
+export const askChatbot = (params: {
+  region: Region;
   question: string;
-  userId: string;
   userType: string;
-  modelName?: string;
+  userId: string;
 }): Promise<ChatResponse> => {
-  const idKey = CHAT_USER_KEYS[params.userType] ?? 'user_id';
-  return axios
-    .post(
-      CHAT_API_URL,
-      {
-        action: 'query',
-        question: params.question,
-        [idKey]: params.userId,
-        userType: params.userType,
-        top_k: 5,
-        model_name: params.modelName,
-      },
-      {timeout: 60000},
-    )
-    .then(r => r.data as ChatResponse);
+  const {region, question, userType, userId} = params;
+  if (region === 'ny') {
+    const key = NY_USER_KEYS[userType] ?? 'user_id';
+    return api.post(
+      CHAT_API_URL_NY,
+      {question, [key]: userId},
+      {timeout: CHAT_TIMEOUT},
+    ) as unknown as Promise<ChatResponse>;
+  }
+  const key = PA_USER_KEYS[userType] ?? 'user_id';
+  return api.post(
+    CHAT_API_URL_PA,
+    {action: 'query', question, [key]: userId, userType, top_k: 5},
+    {timeout: CHAT_TIMEOUT},
+  ) as unknown as Promise<ChatResponse>;
 };

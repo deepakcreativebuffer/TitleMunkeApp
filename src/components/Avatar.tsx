@@ -71,12 +71,12 @@ export const Avatar = ({
 
   useEffect(() => {
     setLoaded(false);
-    if (!imageUrl) {
+    if (!imageUrl && !cacheKey) {
       setUri(undefined);
       return;
     }
     if (!cacheKey) {
-      setUri(imageUrl);
+      setUri(imageUrl ?? undefined);
       return;
     }
     const cached = peekCachedImageUri(cacheKey);
@@ -85,9 +85,10 @@ export const Avatar = ({
       return;
     }
     let alive = true;
+    // Signs the key itself when there's no imageUrl (private bucket).
     getCachedImageUri(cacheKey, imageUrl).then(u => {
       if (alive) {
-        setUri(u);
+        setUri(u || undefined);
       }
     });
     return () => {

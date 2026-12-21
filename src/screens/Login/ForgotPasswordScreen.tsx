@@ -19,6 +19,8 @@ import {appColors, typography, scaleWidth} from '../../global';
 import {AppScreenProps} from '../../types';
 import {forgotPassword} from '../../api/userAdmin.api';
 import {cognitoConfirmForgotPassword} from '../../api/cognito';
+import {passwordError} from '../../utils/password';
+import {PasswordRulesList} from '../../components/PasswordRulesList';
 
 const gridBg = require('../../assets/images/grid-bg.png');
 const icChevron = require('../../assets/images/ic-chevron.png');
@@ -83,7 +85,9 @@ export const ForgotPasswordScreen = ({
     setError(null);
     setLoading(true);
     try {
-      await forgotPassword(email.trim().toLowerCase());
+      // Sent as typed (trimmed), like the web: Cognito usernames can be
+      // case-sensitive, so lowercasing could miss the account.
+      await forgotPassword(email.trim());
       setStep('reset');
     } catch (e: any) {
       setError(
@@ -101,8 +105,10 @@ export const ForgotPasswordScreen = ({
       setError('Please enter the code from your email.');
       return;
     }
-    if (password.length < 8) {
-      setError('New password must be at least 8 characters.');
+    // Web password policy (same rules + messages as the web forms).
+    const ruleError = passwordError(password);
+    if (ruleError) {
+      setError(ruleError);
       return;
     }
     if (password !== confirm) {
@@ -113,7 +119,7 @@ export const ForgotPasswordScreen = ({
     setLoading(true);
     try {
       await cognitoConfirmForgotPassword(
-        email.trim().toLowerCase(),
+        email.trim(),
         code.trim(),
         password,
       );
@@ -226,6 +232,7 @@ export const ForgotPasswordScreen = ({
                   onChange={setPassword}
                   editable={!loading}
                 />
+                {password ? <PasswordRulesList password={password} /> : null}
                 <Password
                   label="Confirm New Password"
                   value={confirm}

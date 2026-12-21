@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {
   View,
   Text,
@@ -20,13 +20,15 @@ import {AppScreenProps} from '../../types';
 import {useAppSelector, useAppDispatch} from '../../store';
 import {
   userProfileSelector,
+  userRoleSelector,
   profileImageUrlSelector,
   profileImageKeySelector,
   setUser,
   setProfileImage,
 } from '../../slices';
 import {refreshProfileImageThunk} from '../../thunks';
-import {updateProfileDetails} from '../../api/userAdmin.api';
+import {getUserProfile, updateProfileDetails} from '../../api/userAdmin.api';
+import {StatePicker} from '../../components/StatePicker';
 import {Avatar} from '../../components/Avatar';
 import {
   pickImageFromLibrary,
@@ -61,14 +63,44 @@ export const EditProfileScreen = ({
   const profileImageUrl = useAppSelector(profileImageUrlSelector);
   const profileImageKey = useAppSelector(profileImageKeySelector);
 
+  const userType = useAppSelector(userRoleSelector);
   const email = profile?.email ?? '';
 
   const [name, setName] = useState(profile?.name ?? '');
   const [phone, setPhone] = useState(
     formatUSPhone(String(profile?.phoneNumber ?? '')),
   );
+  const [state, setState] = useState<string>(
+    typeof profile?.state === 'string' ? profile.state : '',
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(true);
+
+  // Load the saved profile like the web (GET /get-user-profile) so name,
+  // phone and State reflect the server, not just the login token.
+  useEffect(() => {
+    let alive = true;
+    getUserProfile()
+      .then(res => {
+        const u = res?.data;
+        if (!alive || !u) {
+          return;
+        }
+        if (u.name) {
+          setName(u.name);
+        }
+        if (u.phone_number) {
+          setPhone(formatUSPhone(String(u.phone_number).replace(/^\+1/, '')));
+        }
+        setState(u.state || '');
+      })
+      .catch(() => {})
+      .finally(() => alive && setLoadingProfile(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
@@ -141,9 +173,19 @@ export const EditProfileScreen = ({
     setSaving(true);
     try {
       const phoneNumber = phone.replace(/\D/g, '');
-      await updateProfileDetails({name: name.trim(), phoneNumber, email});
+      // Same payload as the web profile form.
+      await updateProfileDetails({
+        userId: profile?.sub,
+        userType,
+        name: name.trim(),
+        phoneNumber,
+        email,
+        state,
+      });
       // Reflect the change locally so the app updates immediately.
-      dispatch(setUser({...(profile ?? {}), name: name.trim(), phoneNumber}));
+      dispatch(
+        setUser({...(profile ?? {}), name: name.trim(), phoneNumber, state}),
+      );
       navigation.goBack();
     } catch (e: any) {
       setError(
@@ -246,6 +288,14 @@ export const EditProfileScreen = ({
               </Text>
             </View>
             <Text style={styles.hint}>Email can’t be changed.</Text>
+
+            <Text style={styles.label}>State</Text>
+            <StatePicker
+              value={state}
+              onChange={setState}
+              disabled={saving || loadingProfile}
+              placeholder={loadingProfile ? 'Loading…' : 'Select your state'}
+            />
 
             {error ? <Text style={styles.error}>{error}</Text> : null}
 

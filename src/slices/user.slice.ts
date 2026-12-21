@@ -1,6 +1,6 @@
-import {createSlice, PayloadAction} from '@reduxjs/toolkit';
+import {createSlice, isAnyOf, PayloadAction} from '@reduxjs/toolkit';
 import {RootState} from '../store/rootReducer';
-import {loginThunk, logoutThunk} from '../thunks';
+import {loginThunk, logoutThunk, completeNewPasswordThunk} from '../thunks';
 import {AuthUser, IdTokenClaims, LoginResponse} from '../types';
 import {decodeJwt} from '../utils';
 
@@ -98,8 +98,31 @@ const userSlice = createSlice({
         state.status = 'loading';
         state.error = null;
       })
-      .addCase(
-        loginThunk.fulfilled,
+      .addCase(loginThunk.rejected, (state, action) => {
+        state.status = 'failed';
+        state.isAuthenticated = false;
+        // Lock / verify / new-password steps have their own UI on the Login
+        // screen; only plain errors go to the banner.
+        const p = action.payload;
+        state.error =
+          !p || p.kind === 'error'
+            ? p?.message ?? 'Login failed. Please try again.'
+            : null;
+      })
+      .addCase(completeNewPasswordThunk.pending, state => {
+        state.status = 'loading';
+        state.error = null;
+      })
+      .addCase(completeNewPasswordThunk.rejected, state => {
+        // Error is shown inside the new-password sheet.
+        state.status = 'failed';
+      })
+      // Always clear auth state when logout finishes (side-effects best-effort).
+      .addCase(logoutThunk.fulfilled, () => initialState)
+      .addCase(logoutThunk.rejected, () => initialState)
+      // Both a normal login and an invited user's first sign-in start a session.
+      .addMatcher(
+        isAnyOf(loginThunk.fulfilled, completeNewPasswordThunk.fulfilled),
         (state, action: PayloadAction<LoginResponse>) => {
           const tokens = action.payload?.data ?? {};
           // API Gateway Cognito authorizers expect the ID token as the
@@ -126,15 +149,7 @@ const userSlice = createSlice({
           state.status = 'succeeded';
           state.error = null;
         },
-      )
-      .addCase(loginThunk.rejected, (state, action) => {
-        state.status = 'failed';
-        state.isAuthenticated = false;
-        state.error = action.payload ?? 'Login failed. Please try again.';
-      })
-      // Always clear auth state when logout finishes (side-effects best-effort).
-      .addCase(logoutThunk.fulfilled, () => initialState)
-      .addCase(logoutThunk.rejected, () => initialState);
+      );
   },
 });
 

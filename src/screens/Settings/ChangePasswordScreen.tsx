@@ -18,6 +18,8 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {appColors, typography, scaleWidth} from '../../global';
 import {AppScreenProps} from '../../types';
 import {changePassword} from '../../api/userAdmin.api';
+import {passwordError} from '../../utils/password';
+import {PasswordRulesList} from '../../components/PasswordRulesList';
 
 const gridBg = require('../../assets/images/grid-bg.png');
 const icChevron = require('../../assets/images/ic-chevron.png');
@@ -74,8 +76,14 @@ export const ChangePasswordScreen = ({
       setError('Please fill all the fields.');
       return;
     }
-    if (next.length < 8) {
-      setError('New password must be at least 8 characters.');
+    // Web password policy (same rules + messages as the web forms).
+    const ruleError = passwordError(next);
+    if (ruleError) {
+      setError(ruleError);
+      return;
+    }
+    if (next === current) {
+      setError('New password must be different from the current password.');
       return;
     }
     if (next !== confirm) {
@@ -146,6 +154,7 @@ export const ChangePasswordScreen = ({
               placeholder="New password"
               editable={!saving}
             />
+            {next ? <PasswordRulesList password={next} /> : null}
             <PasswordField
               label="Confirm New Password"
               value={confirm}

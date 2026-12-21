@@ -64,6 +64,7 @@ import {
   withinEditWindow,
   groupReactions,
   attachmentViewUrl,
+  resolveAttachmentUrl,
   userImageUrl,
   parseSharedLocation,
 } from '../../utils/chat';
@@ -909,9 +910,10 @@ export const ChatScreen = ({ navigation, route }: AppScreenProps<'Chat'>) => {
 
   // ── Rendering ──────────────────────────────────────────────────────────────
   // Open an attachment INSIDE the app (dedicated viewer screen — never Safari).
-  const openAttachment = (a: WsAttachment) => {
-    const url = attachmentViewUrl(a);
+  const openAttachment = async (a: WsAttachment) => {
+    const url = await resolveAttachmentUrl(a);
     if (!url) {
+      Alert.alert('Unavailable', 'This file could not be opened.');
       return;
     }
     navigation.navigate('DocumentViewer', {
