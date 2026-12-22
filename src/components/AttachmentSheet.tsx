@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
     width: scaleWidth(42),
     height: scaleWidth(5),
     borderRadius: scaleWidth(3),
-    backgroundColor: 'rgba(94,23,23,0.18)',
+    backgroundColor: 'rgba(85,0,0,0.18)',
     marginBottom: scaleWidth(16),
   },
   title: {

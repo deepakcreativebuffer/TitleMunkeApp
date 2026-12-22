@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
   dim: { opacity: 0.35 },
   scroll: { paddingHorizontal: scaleWidth(20) },
   queryCard: {
-    backgroundColor: 'rgba(94,23,23,0.07)',
+    backgroundColor: 'rgba(85,0,0,0.07)',
     borderRadius: scaleWidth(14),
     padding: scaleWidth(14),
     marginBottom: scaleWidth(14),

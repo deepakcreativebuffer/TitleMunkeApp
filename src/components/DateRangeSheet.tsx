@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: scaleWidth(40),
   },
-  inRange: { backgroundColor: 'rgba(94,23,23,0.08)' },
+  inRange: { backgroundColor: 'rgba(85,0,0,0.08)' },
   dayDot: {
     width: scaleWidth(34),
     height: scaleWidth(34),

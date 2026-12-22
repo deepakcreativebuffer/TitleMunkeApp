@@ -142,7 +142,7 @@ export const VoiceMessage = ({url, mine, durationMs, fileKey}: Props) => {
   };
 
   const tint = mine ? appColors.white : appColors.maroon;
-  const idleTint = mine ? 'rgba(255,255,255,0.45)' : 'rgba(94,23,23,0.28)';
+  const idleTint = mine ? 'rgba(255,255,255,0.45)' : 'rgba(85,0,0,0.28)';
   const timeColor = mine ? 'rgba(255,255,255,0.85)' : appColors.gray;
   const barStyle = (h: number) => ({
     width: scaleWidth(2),

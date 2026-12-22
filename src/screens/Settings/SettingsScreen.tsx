@@ -440,7 +440,7 @@ const styles = StyleSheet.create({
     width: scaleWidth(36),
     height: scaleWidth(36),
     borderRadius: scaleWidth(10),
-    backgroundColor: 'rgba(94,23,23,0.07)',
+    backgroundColor: 'rgba(85,0,0,0.07)',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: scaleWidth(12),

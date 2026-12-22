@@ -621,7 +621,7 @@ const styles = StyleSheet.create({
   },
   tabActive: {
     backgroundColor: appColors.white,
-    borderColor: 'rgba(94,23,23,0.25)',
+    borderColor: 'rgba(85,0,0,0.25)',
     ...shadow,
   },
   tabText: { ...typography(500, 13.5, 'gray'), fontWeight: '500' },

@@ -723,7 +723,7 @@ const styles = StyleSheet.create({
     height: scaleWidth(120),
     borderRadius: scaleWidth(14),
     overflow: 'hidden',
-    backgroundColor: 'rgba(94,23,23,0.06)',
+    backgroundColor: 'rgba(85,0,0,0.06)',
     marginHorizontal: scaleWidth(4),
   },
   mediaImg: { width: '100%', height: '100%' },

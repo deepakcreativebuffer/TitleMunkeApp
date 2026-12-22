@@ -36,7 +36,7 @@ export const RegionToggle = () => {
 const styles = StyleSheet.create({
   wrap: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(94,23,23,0.07)',
+    backgroundColor: 'rgba(85,0,0,0.07)',
     borderRadius: scaleWidth(14),
     padding: scaleWidth(4),
     marginBottom: scaleWidth(14),

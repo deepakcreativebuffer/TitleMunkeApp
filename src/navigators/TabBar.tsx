@@ -174,7 +174,7 @@ const styles = StyleSheet.create({
     borderRadius: scaleWidth(16),
   },
   tabActive: {
-    backgroundColor: 'rgba(94,23,23,0.08)',
+    backgroundColor: 'rgba(85,0,0,0.08)',
   },
   icon: {
     width: scaleWidth(22),

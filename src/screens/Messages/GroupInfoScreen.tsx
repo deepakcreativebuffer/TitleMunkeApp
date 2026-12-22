@@ -544,7 +544,7 @@ const styles = StyleSheet.create({
   memberName: {...typography(600, 14, 'coffeeDark'), fontWeight: '600'},
   memberEmail: {...typography('regular', 12, 'gray'), marginTop: scaleWidth(1)},
   adminBadge: {
-    backgroundColor: 'rgba(94,23,23,0.1)',
+    backgroundColor: 'rgba(85,0,0,0.1)',
     borderRadius: scaleWidth(10),
     paddingHorizontal: scaleWidth(8),
     paddingVertical: scaleWidth(3),

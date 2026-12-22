@@ -666,7 +666,7 @@ const styles = StyleSheet.create({
     width: scaleWidth(40),
     height: scaleWidth(40),
     borderRadius: scaleWidth(12),
-    backgroundColor: 'rgba(94,23,23,0.07)',
+    backgroundColor: 'rgba(85,0,0,0.07)',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: scaleWidth(12),
@@ -795,7 +795,7 @@ const styles = StyleSheet.create({
     marginLeft: scaleWidth(10),
   },
   iconBtnApprove: {
-    backgroundColor: 'rgba(94,23,23,0.08)',
+    backgroundColor: 'rgba(85,0,0,0.08)',
   },
   iconBtnReject: {
     backgroundColor: 'rgba(193,52,52,0.10)',

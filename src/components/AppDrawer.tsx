@@ -413,7 +413,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: scaleWidth(12),
   },
   itemActive: {
-    backgroundColor: 'rgba(94,23,23,0.10)',
+    backgroundColor: 'rgba(85,0,0,0.10)',
   },
   itemIcon: {
     width: scaleWidth(20),
@@ -453,7 +453,7 @@ const styles = StyleSheet.create({
     marginHorizontal: scaleWidth(4),
   },
   logoutItem: {
-    backgroundColor: 'rgba(94,23,23,0.08)',
+    backgroundColor: 'rgba(85,0,0,0.08)',
   },
   version: {
     ...typography('regular', 11, 'gray'),

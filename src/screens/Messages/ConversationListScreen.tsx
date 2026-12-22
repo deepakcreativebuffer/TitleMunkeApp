@@ -593,7 +593,7 @@ const styles = StyleSheet.create({
   groupChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#5E171714',
+    backgroundColor: '#55000014',
     borderRadius: scaleWidth(6),
     paddingHorizontal: scaleWidth(6),
     paddingVertical: scaleWidth(2),
@@ -648,7 +648,7 @@ const styles = StyleSheet.create({
     width: scaleWidth(80),
     height: scaleWidth(80),
     borderRadius: scaleWidth(40),
-    backgroundColor: 'rgba(94,23,23,0.08)',
+    backgroundColor: 'rgba(85,0,0,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: scaleWidth(16),

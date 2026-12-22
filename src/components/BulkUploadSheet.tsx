@@ -411,7 +411,7 @@ const styles = StyleSheet.create({
   },
   dropZoneOn: {
     borderColor: appColors.maroon,
-    backgroundColor: 'rgba(94,23,23,0.05)',
+    backgroundColor: 'rgba(85,0,0,0.05)',
   },
   dropIcon: {
     width: scaleWidth(30),

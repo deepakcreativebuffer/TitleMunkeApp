@@ -153,7 +153,7 @@ const styles = StyleSheet.create({
   },
   roleBadge: {
     marginTop: scaleWidth(8),
-    backgroundColor: 'rgba(94,23,23,0.1)',
+    backgroundColor: 'rgba(85,0,0,0.1)',
     borderRadius: scaleWidth(12),
     paddingHorizontal: scaleWidth(12),
     paddingVertical: scaleWidth(4),

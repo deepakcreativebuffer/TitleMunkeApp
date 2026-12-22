@@ -654,7 +654,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   actionPrimary: {
-    backgroundColor: 'rgba(94,23,23,0.07)',
+    backgroundColor: 'rgba(85,0,0,0.07)',
     marginRight: scaleWidth(6),
   },
   actionSecondary: {

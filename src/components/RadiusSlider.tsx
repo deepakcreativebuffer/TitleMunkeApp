@@ -142,7 +142,7 @@ export const RadiusSlider = ({options, value, onChange}: Props) => {
                 {
                   left: (i / (n - 1)) * trackW - scaleWidth(3),
                   backgroundColor:
-                    i <= index ? appColors.white : 'rgba(94,23,23,0.35)',
+                    i <= index ? appColors.white : 'rgba(85,0,0,0.35)',
                 },
               ]}
             />
@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
   track: {
     height: scaleWidth(8),
     borderRadius: scaleWidth(4),
-    backgroundColor: 'rgba(94,23,23,0.12)',
+    backgroundColor: 'rgba(85,0,0,0.12)',
     overflow: 'hidden',
   },
   fill: {

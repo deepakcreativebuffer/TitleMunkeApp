@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: scaleWidth(8),
     paddingVertical: scaleWidth(2),
     borderRadius: scaleWidth(6),
-    backgroundColor: 'rgba(94,23,23,0.1)',
+    backgroundColor: 'rgba(85,0,0,0.1)',
   },
   paBadgeText: { ...typography(700, 12, 'maroon'), fontWeight: '700' },
   subtitle: {

@@ -85,6 +85,6 @@ export const CachedImage = ({
 
 const styles = StyleSheet.create({
   placeholder: {
-    backgroundColor: 'rgba(94,23,23,0.12)',
+    backgroundColor: 'rgba(85,0,0,0.12)',
   },
 });

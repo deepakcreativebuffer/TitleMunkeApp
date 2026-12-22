@@ -829,7 +829,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(94,23,23,0.07)',
+    backgroundColor: 'rgba(85,0,0,0.07)',
     borderRadius: scaleWidth(12),
     paddingVertical: scaleWidth(10),
     paddingHorizontal: scaleWidth(14),
@@ -1024,7 +1024,7 @@ const styles = StyleSheet.create({
   reinviteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(94,23,23,0.07)',
+    backgroundColor: 'rgba(85,0,0,0.07)',
     borderRadius: scaleWidth(10),
     paddingHorizontal: scaleWidth(14),
     paddingVertical: scaleWidth(9),

@@ -810,7 +810,7 @@ const styles = StyleSheet.create({
     marginRight: scaleWidth(8),
   },
   chipActive: {
-    backgroundColor: 'rgba(94,23,23,0.1)',
+    backgroundColor: 'rgba(85,0,0,0.1)',
     borderColor: appColors.maroon,
   },
   chipText: { ...typography(500, 12, 'coffeeLight') },
