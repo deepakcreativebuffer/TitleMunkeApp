@@ -144,6 +144,7 @@ export const NycPropertyScreen = ({
   const [mergerOpen, setMergerOpen] = useState(false);
   const [limitSignal, setLimitSignal] = useState(0);
   const mergerShown = useRef(false);
+  const mountedAt = useRef(Date.now());
 
   const load = useCallback(async () => {
     setError(null);
@@ -196,13 +197,21 @@ export const NycPropertyScreen = ({
     reportAvailable &&
     !generating;
   const fromDoc = !!(lot.fromDoc || data?.isGenratedfromDoc);
+  // Same badge rule as the web (AdvancedPropertyDetails): IN PROGRESS while a
+  // job runs, FAILED only for a job that failed while this page was open,
+  // otherwise SUCCESS when a report exists — never the stored status of an
+  // old attempt (an earlier FAILED attempt must not mark the page Failed).
+  const failedHere =
+    job?.status === 'FAILED' &&
+    (job.finishedAt ?? 0) >= mountedAt.current &&
+    !reportAvailable;
   const status: string | null = generating
     ? 'IN_PROGRESS'
-    : job?.status === 'FAILED' && !reportAvailable
+    : failedHere
     ? 'FAILED'
-    : data?.search_history?.status ||
-      data?.reportStatus ||
-      (reportAvailable ? 'SUCCESS' : null);
+    : reportAvailable
+    ? 'SUCCESS'
+    : null;
 
   const address =
     property?.address || data?.address || lot.address || 'Address unavailable';
