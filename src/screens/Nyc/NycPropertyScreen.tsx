@@ -333,7 +333,8 @@ export const NycPropertyScreen = ({
         <ScrollView
           contentContainerStyle={[
             styles.scroll,
-            { paddingBottom: insets.bottom + scaleWidth(32) },
+            // Room for the floating chat button.
+            { paddingBottom: insets.bottom + scaleWidth(96) },
           ]}
           refreshControl={
             <RefreshControl

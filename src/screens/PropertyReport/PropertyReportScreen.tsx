@@ -28,6 +28,7 @@ import {
 import {getSearchStatus} from '../../api/userAdmin.api';
 import {resolveFileUrl, needsSigning} from '../../api/files.api';
 import {previewLocalFile, saveLocalFile} from '../../utils/documents';
+import {useChatFabLift} from '../../components/AIChatBot';
 import {
   fetchReportDocument,
   fetchReportZip,
@@ -68,6 +69,8 @@ export const PropertyReportScreen = ({
 }: AppScreenProps<'PropertyReport'>) => {
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<TabKey>('Overview');
+  // Keep the floating chat button above the sticky Download ZIP footer.
+  useChatFabLift(tab === 'Documents' ? scaleWidth(74) : 0);
   const [busy, setBusy] = useState<string | null>(null);
 
   // Open a document inside the app (native QuickLook / view intent).
@@ -282,9 +285,10 @@ export const PropertyReportScreen = ({
           {paddingTop: insets.top + scaleWidth(10)},
           {
             paddingBottom:
+              // Room for the sticky footer and the floating chat button.
               tab === 'Documents'
-                ? insets.bottom + scaleWidth(96)
-                : insets.bottom + scaleWidth(24),
+                ? insets.bottom + scaleWidth(170)
+                : insets.bottom + scaleWidth(96),
           },
         ]}>
         {/* Header */}

@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   View,
   Text,
@@ -44,8 +50,6 @@ const HIDDEN_ROUTES = [
   'AccountLocked',
   'SearchMap',
   'NearbyMap',
-  'PropertyReport',
-  'NycProperty',
   'Messages',
   'Chat',
   'NewChat',
@@ -54,6 +58,28 @@ const HIDDEN_ROUTES = [
   'ContactInfo',
   'DocumentViewer',
 ];
+
+// Extra lift for the launcher on screens with their own sticky footer (e.g.
+// the property report's "Download ZIP" bar), so it never covers that button.
+let fabLift = 0;
+const liftListeners = new Set<() => void>();
+const subscribeLift = (cb: () => void) => {
+  liftListeners.add(cb);
+  return () => {
+    liftListeners.delete(cb);
+  };
+};
+const getLift = () => fabLift;
+export const useChatFabLift = (px: number) => {
+  useEffect(() => {
+    fabLift = px;
+    liftListeners.forEach(l => l());
+    return () => {
+      fabLift = 0;
+      liftListeners.forEach(l => l());
+    };
+  }, [px]);
+};
 
 // Active TOP-LEVEL route name ('TabNavigator', 'NearbySearch', 'LoginScreen'…).
 // The floating tab bar only exists inside 'TabNavigator'.
@@ -201,6 +227,8 @@ export const AIChatBot = () => {
     ? tabBase + scaleWidth(74)
     : insets.bottom + scaleWidth(24);
 
+  const lift = useSyncExternalStore(subscribeLift, getLift);
+
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([GREETING]);
@@ -296,7 +324,7 @@ export const AIChatBot = () => {
       {/* Floating launcher button */}
       <TouchableOpacity
         activeOpacity={0.9}
-        style={[styles.fab, { bottom: fabBottom }]}
+        style={[styles.fab, { bottom: fabBottom + lift }]}
         onPress={() => setOpen(true)}
       >
         <Image source={icChatBot} style={styles.fabIcon} />
