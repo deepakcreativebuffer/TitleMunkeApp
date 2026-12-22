@@ -85,6 +85,42 @@ export function valueFromStringifyObject(obj: unknown): string {
   }
 }
 
+// Readable label for a report-download link stored in a DOWNLOAD audit log.
+// PA report ZIPs are named `ADDRESS_<street-slug>_PIN_<pin>_PARNUM_<n>_documents.zip`
+// → "Downloaded report: 2868 READING RD (Parcel 548693397813)". Any other link
+// falls back to its file name without the extension.
+export function downloadLogLabel(url: string): string {
+  const last = String(url).split('?')[0].split('/').pop() || '';
+  let name = last;
+  try {
+    name = decodeURIComponent(last.replace(/\+/g, ' '));
+  } catch {
+    /* keep the raw name */
+  }
+  const m = name.match(/^ADDRESS_(.+?)_PIN_([^_]+)/i);
+  if (m) {
+    const street = m[1].replace(/[-_]+/g, ' ').trim().toUpperCase();
+    return `Downloaded report: ${street} (Parcel ${m[2]})`;
+  }
+  const base = name.replace(/\.[a-z0-9]+$/i, '').replace(/_+/g, ' ').trim();
+  return base ? `Downloaded report: ${base}` : 'Downloaded report';
+}
+
+// Audit-log detail for display: like valueFromStringifyObject, but a report
+// download ({zipUrl}) shows the address instead of the raw S3 link. Display
+// only — the stored log (and the backend) are unchanged.
+export function formatLogDetail(raw: unknown): string {
+  try {
+    const parsed = JSON.parse(String(raw));
+    if (parsed && typeof parsed === 'object' && typeof parsed.zipUrl === 'string') {
+      return downloadLogLabel(parsed.zipUrl);
+    }
+  } catch {
+    /* not JSON */
+  }
+  return valueFromStringifyObject(raw);
+}
+
 // Decode the payload of a JWT. Returns null on any malformed input.
 export function decodeJwt<T = Record<string, unknown>>(
   token?: string | null,

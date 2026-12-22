@@ -3,6 +3,7 @@ import {AppState, AppStateStatus} from 'react-native';
 import {useAppDispatch, useAppSelector} from '../store';
 import {pollSearch} from '../thunks';
 import {updateSearchHistory} from '../api/userAdmin.api';
+import {logAudit} from '../services/audit';
 
 const POLL_INTERVAL = 5000;
 
@@ -22,6 +23,7 @@ export const SearchManager = () => {
   const status = useAppSelector(s => s.search.status);
   const historyId = useAppSelector(s => s.search.historyId);
   const downloadLink = useAppSelector(s => s.search.downloadLink);
+  const address = useAppSelector(s => s.search.address);
   const active = status === 'IN_PROGRESS' && !!searchId;
 
   // Keep latest id in a ref so the interval callback stays stable.
@@ -45,6 +47,18 @@ export const SearchManager = () => {
       }).catch(() => {});
     }
   }, [status, searchId, historyId, downloadLink]);
+
+  // Web search.jsx writes a SEARCH audit log when a search completes. Only
+  // for a transition seen here (IN_PROGRESS → SUCCESS), so a completed search
+  // restored from storage on relaunch is not logged twice.
+  const prevStatusRef = useRef(status);
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = status;
+    if (prev === 'IN_PROGRESS' && status === 'SUCCESS' && address) {
+      logAudit('SEARCH', {address});
+    }
+  }, [status, address]);
 
   useEffect(() => {
     if (!active) {

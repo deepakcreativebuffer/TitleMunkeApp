@@ -21,6 +21,7 @@ import {useAppSelector} from '../../store';
 import {userProfileSelector, userRoleSelector} from '../../slices';
 import {useFetch} from '../../hooks';
 import {ConfirmModal} from '../../components/ConfirmModal';
+import {notify} from '../../utils/notify';
 import {
   getAgentDetails,
   getBrokerDetails,
@@ -96,8 +97,14 @@ export const AdvancedSettingsScreen = ({
       });
       setConfirmLeave(false);
       reload();
-    } catch {
-      // keep modal open
+      notify('Request sent successfully');
+    } catch (e: any) {
+      // Web shows response.data.error for leave; keep the modal open.
+      notify(
+        e?.response?.data?.error ||
+          e?.message ||
+          'Something went wrong. Please try again.',
+      );
     } finally {
       setLeaving(false);
     }
@@ -126,7 +133,10 @@ export const AdvancedSettingsScreen = ({
         id: it.id ?? it.userId,
         name: it.name ?? '—',
         email: it.email ?? '',
+        // Web shows totalActiveAgents (brokers) in the join modal.
         count:
+          it.totalActiveAgents ??
+          it.totalActiveBrokers ??
           it.activeAgentCount ??
           it.totalActiveCount ??
           it.agentCount ??
@@ -142,6 +152,7 @@ export const AdvancedSettingsScreen = ({
 
   const onSend = useCallback(async () => {
     if (!selectedId) {
+      notify(`Please select a ${wantedType} first`);
       return;
     }
     setJoining(true);
@@ -155,12 +166,17 @@ export const AdvancedSettingsScreen = ({
       setSelectedId('');
       setMessage('');
       reload();
-    } catch {
-      // keep modal open
+      notify('Request sent successfully');
+    } catch (e: any) {
+      notify(
+        e?.response?.data?.message ||
+          e?.message ||
+          'Something went wrong. Please try again.',
+      );
     } finally {
       setJoining(false);
     }
-  }, [selectedId, message, entityType, reload]);
+  }, [selectedId, message, entityType, reload, wantedType]);
 
   return (
     <ImageBackground source={gridBg} resizeMode="cover" style={styles.bg}>

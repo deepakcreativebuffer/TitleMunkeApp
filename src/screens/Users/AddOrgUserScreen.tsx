@@ -1,4 +1,4 @@
-import React, {useCallback, useMemo, useState} from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -13,13 +13,13 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {appColors, typography, scaleWidth} from '../../global';
-import {AppScreenProps} from '../../types';
-import {useAppSelector} from '../../store';
-import {userProfileSelector, userRoleSelector} from '../../slices';
-import {isAdminRole, isOrgRole} from '../../utils';
-import {useFetch} from '../../hooks';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { appColors, typography, scaleWidth } from '../../global';
+import { AppScreenProps } from '../../types';
+import { useAppSelector } from '../../store';
+import { userProfileSelector, userRoleSelector } from '../../slices';
+import { isAdminRole, isOrgRole } from '../../utils';
+import { useFetch } from '../../hooks';
 import {
   createUserByAdmin,
   updateOrgBrokerDetail,
@@ -28,8 +28,9 @@ import {
   updateAdminFromAdmin,
   getOrgBrokersList,
 } from '../../api/userAdmin.api';
-import {StatePicker} from '../../components/StatePicker';
-import {DEFAULT_STATE} from '../../utils/usStates';
+import { StatePicker } from '../../components/StatePicker';
+import { DEFAULT_STATE } from '../../utils/usStates';
+import { emailError, nameError, TEAM_STRENGTHS } from '../../utils/userForm';
 
 const gridBg = require('../../assets/images/grid-bg.png');
 const icChevron = require('../../assets/images/ic-chevron.png');
@@ -55,10 +56,10 @@ export const AddOrgUserScreen = ({
   const label = isBroker
     ? 'Broker'
     : isOrg
-      ? 'Organization'
-      : isAdmin
-        ? 'Admin'
-        : 'Agent';
+    ? 'Organization'
+    : isAdmin
+    ? 'Admin'
+    : 'Agent';
   const orgId = useAppSelector(userProfileSelector)?.sub;
   // Who is adding: an admin (web AddAdminModal from admin Users) or an org.
   const currentRole = useAppSelector(userRoleSelector);
@@ -81,10 +82,13 @@ export const AddOrgUserScreen = ({
   // Broker picker when an org adds an agent (web hides it for admins).
   const showBrokerPicker = isAgent && !isEdit && !byAdmin;
   const brokersFetcher = useCallback(
-    () => (showBrokerPicker ? getOrgBrokersList({limit: 100}) : Promise.resolve(null)),
+    () =>
+      showBrokerPicker
+        ? getOrgBrokersList({ limit: 100 })
+        : Promise.resolve(null),
     [showBrokerPicker],
   );
-  const {data: rawBrokers} = useFetch(brokersFetcher, [showBrokerPicker]);
+  const { data: rawBrokers } = useFetch(brokersFetcher, [showBrokerPicker]);
   const brokers = useMemo(() => listFrom(rawBrokers), [rawBrokers]);
   const brokerName =
     brokers.find(b => (b.id ?? b.userId) === brokerId)?.name ?? 'Select';
@@ -93,20 +97,18 @@ export const AddOrgUserScreen = ({
   const cta = isEdit ? 'Update' : `Add ${label}`;
 
   const onSubmit = async () => {
-    if (!name.trim()) {
-      setError('Please enter a name.');
-      return;
-    }
-    if (!email.trim()) {
-      setError('Please enter an email.');
+    // Web AddAdminModal zod schemas (baseUserSchema + broker/agent extras).
+    const invalid = nameError(name) || emailError(email);
+    if (invalid) {
+      setError(invalid);
       return;
     }
     if (isBroker && !teamStrength.trim()) {
-      setError('Please enter team strength.');
+      setError('Team strength selection is required');
       return;
     }
     if (showBrokerPicker && !brokerId) {
-      setError('Please select a broker for this agent.');
+      setError('Broker selection is required');
       return;
     }
     setError(null);
@@ -144,12 +146,12 @@ export const AddOrgUserScreen = ({
           email: email.trim(),
           userType: kind,
           // Web sends organisationId only when an organisation adds.
-          ...(byOrg ? {organisationId: orgId} : {}),
+          ...(byOrg ? { organisationId: orgId } : {}),
           planType: 'EXPLORE_PLAN',
           state,
-          ...(message.trim() ? {message: message.trim()} : {}),
-          ...(isBroker ? {teamStrength: teamStrength.trim()} : {}),
-          ...(isAgent ? {brokerId} : {}),
+          ...(message.trim() ? { message: message.trim() } : {}),
+          ...(isBroker ? { teamStrength: teamStrength.trim() } : {}),
+          ...(isAgent ? { brokerId } : {}),
         });
       }
       navigation.goBack();
@@ -173,20 +175,23 @@ export const AddOrgUserScreen = ({
       />
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <ScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             styles.scroll,
-            {paddingTop: insets.top + scaleWidth(10)},
-            {paddingBottom: insets.bottom + scaleWidth(24)},
-          ]}>
+            { paddingTop: insets.top + scaleWidth(10) },
+            { paddingBottom: insets.bottom + scaleWidth(24) },
+          ]}
+        >
           <View style={styles.header}>
             <TouchableOpacity
               style={styles.backBtn}
               activeOpacity={0.8}
-              onPress={() => navigation.goBack()}>
+              onPress={() => navigation.goBack()}
+            >
               <Image source={icChevron} style={styles.backIcon} />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>{title}</Text>
@@ -220,22 +225,42 @@ export const AddOrgUserScreen = ({
             ) : (
               <>
                 <Text style={styles.label}>Select State</Text>
-                <StatePicker value={state} onChange={setState} disabled={saving} />
+                <StatePicker
+                  value={state}
+                  onChange={setState}
+                  disabled={saving}
+                />
               </>
             )}
 
             {isBroker ? (
               <>
                 <Text style={styles.label}>Team Strength</Text>
-                <TextInput
-                  style={styles.input}
-                  value={teamStrength}
-                  onChangeText={t => setTeamStrength(t.replace(/[^0-9]/g, ''))}
-                  placeholder="10"
-                  placeholderTextColor={appColors.gray}
-                  keyboardType="number-pad"
-                  editable={!saving}
-                />
+                {/* Web: a select of TEAMS (2, 5, 10, 10+, 50+, 100+). */}
+                <View style={styles.teamRow}>
+                  {TEAM_STRENGTHS.map(t => {
+                    const v = t.toLowerCase();
+                    const active = teamStrength === v;
+                    return (
+                      <TouchableOpacity
+                        key={t}
+                        activeOpacity={0.8}
+                        disabled={saving}
+                        onPress={() => setTeamStrength(v)}
+                        style={[styles.teamChip, active && styles.teamChipOn]}
+                      >
+                        <Text
+                          style={[
+                            styles.teamChipText,
+                            active && styles.teamChipTextOn,
+                          ]}
+                        >
+                          {t}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </>
             ) : showBrokerPicker ? (
               <>
@@ -244,13 +269,15 @@ export const AddOrgUserScreen = ({
                   <TouchableOpacity
                     style={styles.input}
                     activeOpacity={0.8}
-                    onPress={() => setBrokerOpen(o => !o)}>
+                    onPress={() => setBrokerOpen(o => !o)}
+                  >
                     <Text
                       style={[
                         styles.pickerText,
-                        !brokerId && {color: appColors.gray},
+                        !brokerId && { color: appColors.gray },
                       ]}
-                      numberOfLines={1}>
+                      numberOfLines={1}
+                    >
                       {brokerName}
                     </Text>
                     <Image source={icChevron} style={styles.pickerChevron} />
@@ -271,13 +298,15 @@ export const AddOrgUserScreen = ({
                               onPress={() => {
                                 setBrokerId(id);
                                 setBrokerOpen(false);
-                              }}>
+                              }}
+                            >
                               <Text
                                 style={[
                                   styles.dropText,
                                   active && styles.dropTextActive,
                                 ]}
-                                numberOfLines={1}>
+                                numberOfLines={1}
+                              >
                                 {b.name ?? b.email ?? id}
                               </Text>
                               {active ? (
@@ -323,7 +352,8 @@ export const AddOrgUserScreen = ({
               activeOpacity={0.9}
               disabled={saving}
               style={[styles.submitBtn, saving && styles.submitDisabled]}
-              onPress={onSubmit}>
+              onPress={onSubmit}
+            >
               {saving ? (
                 <ActivityIndicator color={appColors.white} />
               ) : (
@@ -339,21 +369,44 @@ export const AddOrgUserScreen = ({
 
 const shadow = {
   shadowColor: '#3d2014',
-  shadowOffset: {width: 0, height: 8},
+  shadowOffset: { width: 0, height: 8 },
   shadowOpacity: 0.08,
   shadowRadius: 16,
   elevation: 3,
 };
 
 const styles = StyleSheet.create({
+  teamRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: scaleWidth(8),
+  },
+  teamChip: {
+    paddingHorizontal: scaleWidth(16),
+    paddingVertical: scaleWidth(9),
+    borderRadius: scaleWidth(10),
+    borderWidth: 1,
+    borderColor: appColors.inputBorder,
+    backgroundColor: appColors.white,
+  },
+  teamChipOn: {
+    backgroundColor: appColors.maroon,
+    borderColor: appColors.maroon,
+  },
+  teamChipText: {
+    ...typography(500, 14, 'black'),
+  },
+  teamChipTextOn: {
+    color: appColors.white,
+  },
   note: {
     ...typography('regular', 12, 'coffeeLight'),
     fontStyle: 'italic',
     marginTop: scaleWidth(10),
   },
-  flex: {flex: 1},
-  bg: {flex: 1, backgroundColor: appColors.background},
-  scroll: {paddingHorizontal: scaleWidth(20)},
+  flex: { flex: 1 },
+  bg: { flex: 1, backgroundColor: appColors.background },
+  scroll: { paddingHorizontal: scaleWidth(20) },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -369,14 +422,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadow,
   },
-  backBtnPlaceholder: {width: scaleWidth(44), height: scaleWidth(44)},
+  backBtnPlaceholder: { width: scaleWidth(44), height: scaleWidth(44) },
   backIcon: {
     width: scaleWidth(17),
     height: scaleWidth(17),
     tintColor: appColors.coffeeDark,
-    transform: [{scaleX: -1}],
+    transform: [{ scaleX: -1 }],
   },
-  headerTitle: {...typography(700, 18, 'coffeeDark'), fontWeight: '700'},
+  headerTitle: { ...typography(700, 18, 'coffeeDark'), fontWeight: '700' },
   card: {
     backgroundColor: appColors.white,
     borderRadius: scaleWidth(20),
@@ -413,13 +466,13 @@ const styles = StyleSheet.create({
     paddingBottom: scaleWidth(12),
     alignItems: 'flex-start',
   },
-  pickerWrap: {position: 'relative', zIndex: 40},
-  pickerText: {flex: 1, ...typography('regular', 15, 'coffeeDark')},
+  pickerWrap: { position: 'relative', zIndex: 40 },
+  pickerText: { flex: 1, ...typography('regular', 15, 'coffeeDark') },
   pickerChevron: {
     width: scaleWidth(13),
     height: scaleWidth(13),
     tintColor: appColors.gray,
-    transform: [{rotate: '90deg'}],
+    transform: [{ rotate: '90deg' }],
   },
   dropdown: {
     position: 'absolute',
@@ -443,8 +496,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: scaleWidth(14),
     paddingVertical: scaleWidth(12),
   },
-  dropText: {flex: 1, ...typography(500, 14, 'coffeeDark'), fontWeight: '500'},
-  dropTextActive: {...typography(600, 14, 'maroon'), fontWeight: '600'},
+  dropText: {
+    flex: 1,
+    ...typography(500, 14, 'coffeeDark'),
+    fontWeight: '500',
+  },
+  dropTextActive: { ...typography(600, 14, 'maroon'), fontWeight: '600' },
   dropCheck: {
     width: scaleWidth(16),
     height: scaleWidth(16),
@@ -454,7 +511,7 @@ const styles = StyleSheet.create({
     ...typography('regular', 13, 'gray'),
     padding: scaleWidth(14),
   },
-  error: {...typography('regular', 13, 'error'), marginTop: scaleWidth(14)},
+  error: { ...typography('regular', 13, 'error'), marginTop: scaleWidth(14) },
   submitBtn: {
     height: scaleWidth(52),
     borderRadius: scaleWidth(14),
@@ -463,6 +520,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: scaleWidth(24),
   },
-  submitDisabled: {opacity: 0.7},
-  submitText: {...typography(600, 16, 'white'), fontWeight: '600'},
+  submitDisabled: { opacity: 0.7 },
+  submitText: { ...typography(600, 16, 'white'), fontWeight: '600' },
 });

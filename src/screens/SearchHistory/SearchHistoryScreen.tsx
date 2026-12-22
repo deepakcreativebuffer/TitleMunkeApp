@@ -29,6 +29,7 @@ import { useNycHistory, NycHistoryRow } from '../../hooks/useNycHistory';
 import { openNycReport } from '../../services/nycReports';
 import { errorMessage } from '../../utils/notify';
 import { usePaginatedFetch } from '../../hooks';
+import { useInProgressRefresh } from '../../hooks/useInProgressRefresh';
 import { searchStatusMeta } from '../../utils';
 import { fetchPaHistoryPage, samePage } from '../../utils/searchHistory';
 import { RangeFilter, DateRange } from '../../components/RangeFilter';
@@ -181,14 +182,25 @@ export const SearchHistoryScreen = () => {
       range.toDatetime,
     ],
   );
+  const mappedAll = useMemo(() => mapHistory(rawItems), [rawItems]);
+  // Rows still IN_PROGRESS are re-checked and repaired, like the web table.
+  const patches = useInProgressRefresh(mappedAll, liveSearch.searchId);
   const items = useMemo(() => {
-    const mapped = mapHistory(rawItems);
+    const mapped = mappedAll.map(it =>
+      patches[it.id]
+        ? {
+            ...it,
+            status: patches[it.id].status,
+            downloadLink: it.downloadLink ?? patches[it.id].downloadLink,
+          }
+        : it,
+    );
     if (!query.trim()) {
       return mapped;
     }
     const q = query.trim().toLowerCase();
     return mapped.filter(it => it.address.toLowerCase().includes(q));
-  }, [rawItems, query]);
+  }, [mappedAll, patches, query]);
 
   // NY tab (web NySearchHistoryTable): refreshed whenever the tab is shown.
   const nycReload = nyc.reload;

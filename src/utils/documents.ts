@@ -100,15 +100,26 @@ const QUICKLOOK_EXT = new Set(['pdf', 'png', 'jpg', 'jpeg', 'heic', 'gif']);
 // IMPORTANT: the caller must dismiss any React Native Modal (e.g. a loading
 // overlay) BEFORE calling this — iOS cannot present these while an RN Modal is
 // on screen, which makes them silently fail to appear.
-export const previewLocalFile = ({path, ext}: LocalFile) => {
+export const previewLocalFile = async ({path, ext}: LocalFile) => {
   if (Platform.OS === 'ios') {
     if (QUICKLOOK_EXT.has(ext)) {
       ReactNativeBlobUtil.ios.previewDocument(path);
     } else {
       ReactNativeBlobUtil.ios.presentOptionsMenu(path);
     }
-  } else {
-    ReactNativeBlobUtil.android.actionViewIntent(path, MIME[ext] || '*/*');
+    return;
+  }
+  try {
+    await ReactNativeBlobUtil.android.actionViewIntent(
+      path,
+      MIME[ext] || '*/*',
+    );
+  } catch {
+    // No installed app handles this type (e.g. .docx/.zip on a bare device):
+    // keep the file instead of failing silently.
+    await saveLocalFile({path, ext}).catch(() =>
+      ToastAndroid.show('No app found to open this file.', ToastAndroid.LONG),
+    );
   }
 };
 
@@ -166,9 +177,7 @@ export const shareCsvInApp = async (
     .join('\n');
   const path = `${ReactNativeBlobUtil.fs.dirs.CacheDir}/${filename}`;
   await ReactNativeBlobUtil.fs.writeFile(path, csv, 'utf8');
-  if (Platform.OS === 'ios') {
-    ReactNativeBlobUtil.ios.presentOptionsMenu(path);
-  } else {
-    await ReactNativeBlobUtil.android.actionViewIntent(path, 'text/csv');
-  }
+  // Android: save to Downloads (like the web's download) — a text/csv view
+  // intent throws when no spreadsheet app is installed.
+  await saveLocalFile({path, ext: 'csv'});
 };

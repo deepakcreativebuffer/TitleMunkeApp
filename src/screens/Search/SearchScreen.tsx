@@ -26,6 +26,7 @@ import {
 import { usePaginatedFetch } from '../../hooks';
 import { searchStatusMeta } from '../../utils';
 import { fetchPaHistoryPage, samePage } from '../../utils/searchHistory';
+import { useInProgressRefresh } from '../../hooks/useInProgressRefresh';
 import { SearchCard } from '../../components/SearchCard';
 import { isNYRegionSelector } from '../../slices/region.slice';
 import { RegionToggle } from '../../components/RegionToggle';
@@ -86,8 +87,13 @@ export const SearchScreen = () => {
     // Re-fetch the first page when the user/role changes or a search completes.
     [role, userId, search.status],
   );
+  // Rows still IN_PROGRESS are re-checked and repaired, like the web table.
+  const recentMapped = useMemo(() => mapRecentItems(recentRaw), [recentRaw]);
+  const recentPatches = useInProgressRefresh(recentMapped, search.searchId);
   const recents = useMemo(() => {
-    const list = mapRecentItems(recentRaw);
+    const list = recentMapped.map(r =>
+      recentPatches[r.id] ? { ...r, status: recentPatches[r.id].status } : r,
+    );
     // Show the live search immediately (In Progress) before the backend list
     // includes it; status then updates live. Deduped by searchId.
     if (
@@ -105,7 +111,8 @@ export const SearchScreen = () => {
     }
     return list;
   }, [
-    recentRaw,
+    recentMapped,
+    recentPatches,
     search.searchId,
     search.status,
     search.address,

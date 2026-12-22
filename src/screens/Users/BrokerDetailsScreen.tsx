@@ -89,10 +89,12 @@ export const BrokerDetailsScreen = ({
         : Promise.resolve(null),
     [brokerId, range],
   );
-  const { data: rawSearches, loading: searchesLoading } = useFetch(
-    searchesFetcher,
-    [brokerId, range],
-  );
+  const {
+    data: rawSearches,
+    loading: searchesLoading,
+    error: searchesError,
+    reload: reloadSearches,
+  } = useFetch(searchesFetcher, [brokerId, range]);
 
   const searches = useMemo(() => {
     const raw = rawSearches as any;
@@ -159,6 +161,13 @@ export const BrokerDetailsScreen = ({
               color={appColors.maroon}
               style={{ marginVertical: scaleWidth(20) }}
             />
+          ) : searchesError && searches.length === 0 ? (
+            <TouchableOpacity activeOpacity={0.7} onPress={reloadSearches}>
+              <Text style={styles.empty}>
+                {searchesError}
+                {'\n'}Tap to retry.
+              </Text>
+            </TouchableOpacity>
           ) : searches.length === 0 ? (
             <Text style={styles.empty}>No records found.</Text>
           ) : (

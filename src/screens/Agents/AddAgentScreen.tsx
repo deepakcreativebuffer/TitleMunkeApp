@@ -21,6 +21,8 @@ import {userProfileSelector} from '../../slices';
 import {createAgent, updateAgentDetail} from '../../api/userAdmin.api';
 import {StatePicker} from '../../components/StatePicker';
 import {DEFAULT_STATE} from '../../utils/usStates';
+import {emailError, nameError} from '../../utils/userForm';
+import {logAudit} from '../../services/audit';
 
 const gridBg = require('../../assets/images/grid-bg.png');
 const icChevron = require('../../assets/images/ic-chevron.png');
@@ -47,12 +49,10 @@ export const AddAgentScreen = ({
   const [saving, setSaving] = useState(false);
 
   const onSubmit = async () => {
-    if (!name.trim()) {
-      setError('Please enter the full name.');
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError('Please enter a valid email address.');
+    // Web newAgentSchema.
+    const invalid = nameError(name) || emailError(email);
+    if (invalid) {
+      setError(invalid);
       return;
     }
     setError(null);
@@ -73,6 +73,8 @@ export const AddAgentScreen = ({
           brokerId: brokerId as string,
           state,
         });
+        // Web AddAgentByBrokerModal logs agent creation (not edits).
+        logAudit('AGENT_CREATE', {detail: 'Broker has created the agent'});
       }
       navigation.goBack();
     } catch (e: any) {

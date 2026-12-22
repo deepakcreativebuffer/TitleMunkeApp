@@ -17,7 +17,7 @@ import { appColors, typography, scaleWidth } from '../../global';
 import { useDrawer } from '../../context/DrawerContext';
 import { useAppSelector } from '../../store';
 import { userProfileSelector, userRoleSelector } from '../../slices';
-import { valueFromStringifyObject, isOrgRole, isAdminRole } from '../../utils';
+import { formatLogDetail, isOrgRole, isAdminRole } from '../../utils';
 import { errorMessage } from '../../utils/notify';
 import {
   getAuditLogsForBroker,
@@ -54,7 +54,8 @@ const ORG_TABS = [
 // Admin only (web Admin/audit-logs.jsx 4th tab).
 const GOV_TAB = { key: 'ai_governance', label: 'AI Governance' };
 
-const GOV_PAGE_SIZE = 10;
+// Web audit-logs.jsx: 10 / 20 / 50 rows per page (default 10).
+const GOV_PAGE_SIZES = ['10', '20', '50'];
 const ORG_PAGE_SIZE = 10;
 
 type LogType = 'login' | 'logout' | 'search';
@@ -104,7 +105,7 @@ const pageFrom = (res: any): { items: any[]; nextToken: string | null } => ({
 });
 
 const mapLog = (it: any, i: number): LogRow => {
-  const detail = valueFromStringifyObject(it.detail ?? it.message ?? '');
+  const detail = formatLogDetail(it.detail ?? it.message ?? '');
   return {
     id: String(it.id ?? i),
     type: inferType(detail),
@@ -283,6 +284,7 @@ export const LogsScreen = () => {
   const [govAction, setGovAction] = useState('ALL');
   const [govEnv, setGovEnv] = useState('all');
   const [govPage, setGovPage] = useState(1);
+  const [govPageSize, setGovPageSize] = useState(10);
   const [gov, setGov] = useState<{
     items: GovernanceLog[];
     totalCount: number;
@@ -308,7 +310,7 @@ export const LogsScreen = () => {
     setGovError(null);
     listGovernanceLogs({
       page: govPage,
-      limit: GOV_PAGE_SIZE,
+      limit: govPageSize,
       action: govAction,
       module: govModule,
       environment: govEnv,
@@ -318,13 +320,13 @@ export const LogsScreen = () => {
       .catch(
         e =>
           alive &&
-          setGovError(errorMessage(e, 'Failed to fetch AI governance logs.')),
+          setGovError(errorMessage(e, 'Failed to load AI governance logs.')),
       )
       .finally(() => alive && setGovLoading(false));
     return () => {
       alive = false;
     };
-  }, [isGov, govPage, govAction, govModule, govEnv, govQuery]);
+  }, [isGov, govPage, govPageSize, govAction, govModule, govEnv, govQuery]);
 
   const govFiltered =
     govModule !== 'ALL' ||
@@ -490,7 +492,7 @@ export const LogsScreen = () => {
                   <View key={String(g.id ?? i)} style={styles.govCard}>
                     <View style={styles.govTop}>
                       <Text style={styles.srNo}>
-                        #{(govPage - 1) * GOV_PAGE_SIZE + i + 1}
+                        #{(govPage - 1) * govPageSize + i + 1}
                       </Text>
                       <View style={[styles.badge, { backgroundColor: c.bg }]}>
                         <Text style={[styles.badgeText, { color: c.fg }]}>
@@ -555,6 +557,19 @@ export const LogsScreen = () => {
               })
             )}
 
+            {!govLoading && !govError && gov.totalCount > 0 ? (
+              <Chips
+                value={String(govPageSize)}
+                onChange={v => {
+                  setGovPageSize(Number(v));
+                  setGovPage(1);
+                }}
+                options={GOV_PAGE_SIZES.map(n => ({
+                  key: n,
+                  label: `${n} / page`,
+                }))}
+              />
+            ) : null}
             {!govLoading && !govError && gov.totalCount > 0 ? (
               <View style={styles.pager}>
                 <TouchableOpacity

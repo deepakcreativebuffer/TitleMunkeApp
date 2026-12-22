@@ -31,6 +31,7 @@ import {
 } from '../../hooks';
 import { searchStatusMeta, isOrgRole, isAdminRole } from '../../utils';
 import { fetchPaHistoryPage, samePage } from '../../utils/searchHistory';
+import { useInProgressRefresh } from '../../hooks/useInProgressRefresh';
 import { OrgDashboard } from './OrgDashboard';
 import { AdminDashboard } from './AdminDashboard';
 import {
@@ -134,8 +135,13 @@ const BrokerDashboard = () => {
     // Re-fetch the first page when the user/role changes or a search completes.
     [role, isAgent, brokerId, userId, search.status],
   );
+  // Rows still IN_PROGRESS are re-checked and repaired, like the web table.
+  const recentMapped = useMemo(() => mapRecentItems(recentRaw), [recentRaw]);
+  const recentPatches = useInProgressRefresh(recentMapped, search.searchId);
   const recents = useMemo(() => {
-    const list = mapRecentItems(recentRaw);
+    const list = recentMapped.map(r =>
+      recentPatches[r.id] ? { ...r, status: recentPatches[r.id].status } : r,
+    );
     // Surface the live search immediately (before the backend list includes
     // it): show it on top as In Progress, then its status updates live. Skip if
     // the fetched list already has it (deduped by searchId).
@@ -154,7 +160,8 @@ const BrokerDashboard = () => {
     }
     return list;
   }, [
-    recentRaw,
+    recentMapped,
+    recentPatches,
     search.searchId,
     search.status,
     search.address,

@@ -19,6 +19,7 @@ import {
   Linking,
 } from 'react-native';
 import { ENV } from '../../config/env';
+import { errorMessage, notify } from '../../utils/notify';
 import { CurrentUserAvatar } from '../../components/CurrentUserAvatar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -264,8 +265,10 @@ export const AgentsScreen = () => {
     try {
       await reinviteUser({ email: pendingReinvite.email });
       setPendingReinvite(null);
-    } catch {
+      notify('Reinvitation sent successfully');
+    } catch (e: any) {
       // keep modal open on failure
+      notify(errorMessage(e, 'Failed to send reinvitation'));
     } finally {
       setReinviting(false);
     }

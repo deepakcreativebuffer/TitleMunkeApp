@@ -78,10 +78,12 @@ export const AgentDetailsScreen = ({
         : Promise.resolve(null),
     [agentId, range],
   );
-  const { data: rawSearches, loading: searchesLoading } = useFetch(
-    searchesFetcher,
-    [agentId, range],
-  );
+  const {
+    data: rawSearches,
+    loading: searchesLoading,
+    error: searchesError,
+    reload: reloadSearches,
+  } = useFetch(searchesFetcher, [agentId, range]);
 
   const searches = useMemo(() => {
     const raw = rawSearches as any;
@@ -94,6 +96,8 @@ export const AgentDetailsScreen = ({
       when: fmtDate(it.createdAt ?? it.updatedAt, true),
       status: String(it.status ?? '').toUpperCase(),
       searchId: it.searchId ?? it.search_id,
+      // Web broker agent-property page: Region and AI Model columns.
+      meta: [it.region, it.aiModel].filter(Boolean).join(' · '),
     }));
   }, [rawSearches]);
 
@@ -146,6 +150,13 @@ export const AgentDetailsScreen = ({
               color={appColors.maroon}
               style={{ marginVertical: scaleWidth(20) }}
             />
+          ) : searchesError && searches.length === 0 ? (
+            <TouchableOpacity activeOpacity={0.7} onPress={reloadSearches}>
+              <Text style={styles.empty}>
+                {searchesError}
+                {'\n'}Tap to retry.
+              </Text>
+            </TouchableOpacity>
           ) : searches.length === 0 ? (
             <Text style={styles.empty}>No records found.</Text>
           ) : (
@@ -159,6 +170,11 @@ export const AgentDetailsScreen = ({
                       {s.address}
                     </Text>
                     <Text style={styles.searchWhen}>{s.when}</Text>
+                    {s.meta ? (
+                      <Text style={styles.searchWhen} numberOfLines={1}>
+                        {s.meta}
+                      </Text>
+                    ) : null}
                   </View>
                   <View style={[styles.searchPill, { backgroundColor: ss.bg }]}>
                     <Text style={[styles.searchPillText, { color: ss.color }]}>

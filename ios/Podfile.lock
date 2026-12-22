@@ -1524,7 +1524,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - react-native-blob-util (0.24.10):
+  - react-native-blob-util (0.24.13):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2582,7 +2582,7 @@ SPEC CHECKSUMS:
   React-Mapbuffer: ce449ccdf3b80384415b925606be8a4bdcfc65d3
   React-microtasksnativemodule: 2eb3f49d0d8e77b5343455eccd057010b8d38b6b
   React-mutationobservernativemodule: f0a0d5ae9b51caf7becbeabf836d716cfedb6bf2
-  react-native-blob-util: 13e70f811eb34f14864622c4afa37cc20fe8100e
+  react-native-blob-util: 0543b91787b0f42083518e0d00c9e7c3798990f5
   react-native-document-picker: 1550563cefebcaa4c2237f5ab197726a47424d8c
   react-native-geolocation: c41d1ad8e832fa800b4e457c721e348bcc5aa147
   react-native-image-picker: 8210f31863247b731a0a71eec034e5d2af5267d6

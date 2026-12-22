@@ -19,6 +19,7 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
+  Share,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appColors, typography, scaleWidth } from '../../global';
@@ -415,7 +416,14 @@ export const AiGovernanceScreen = ({
   const [resetting, setResetting] = useState(false);
 
   // Usage & budgets
-  const [monthIdx, setMonthIdx] = useState(0);
+  // Web: overview cards always show the current month; other months are in
+  // the "Monthly Usage Report" sheet (Sagemaker / Chatbot / Total spent).
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportIdx, setReportIdx] = useState(0);
+  const [reportRows, setReportRows] = useState<ProviderUsage[]>([]);
+  const [reportLoading, setReportLoading] = useState(false);
+  // Web "All Pricing" modal (every provider's models with Override/Revert).
+  const [allPricingOpen, setAllPricingOpen] = useState(false);
   const [usage, setUsage] = useState<ProviderUsage[]>([]);
   const [usageLoading, setUsageLoading] = useState(false);
   const [budgetsList, setBudgetsList] = useState<any[]>([]);
@@ -544,6 +552,18 @@ export const AiGovernanceScreen = ({
       setBudgetsMap(map);
     } catch {
       /* the web only logs this */
+    }
+  }, []);
+
+  const loadReport = useCallback(async (idx: number) => {
+    setReportIdx(idx);
+    setReportLoading(true);
+    try {
+      setReportRows(await getMonthlyUsage(THREE_MONTHS[idx].date));
+    } catch {
+      setReportRows([]);
+    } finally {
+      setReportLoading(false);
     }
   }, []);
 
@@ -803,6 +823,34 @@ export const AiGovernanceScreen = ({
       notify(msg);
     } finally {
       setSavingPrice(false);
+    }
+  };
+
+  // Revert straight from the All Pricing list (web handleClearPricingOverride).
+  const [revertingId, setRevertingId] = useState<string | null>(null);
+  const revertModel = async (m: LlmModel) => {
+    const id = String(m.id ?? m.model_name);
+    if (revertingId) {
+      return;
+    }
+    setRevertingId(id);
+    try {
+      const res = await clearModelPricingOverride(m);
+      if (res?.success) {
+        await loadModels();
+        notify(
+          res.message ||
+            `Reverted ${
+              m.display_name || m.model_name
+            } to auto-synced pricing.`,
+        );
+      } else {
+        notify(res?.error || 'Failed to clear manual override.');
+      }
+    } catch (e) {
+      notify(errText(e, 'Failed to clear manual override.'));
+    } finally {
+      setRevertingId(null);
     }
   };
 
@@ -1128,6 +1176,15 @@ export const AiGovernanceScreen = ({
           </Text>
         </TouchableOpacity>
       ) : null}
+      {providers.length > 0 ? (
+        <TouchableOpacity
+          activeOpacity={0.8}
+          style={st.outlineBtn}
+          onPress={() => setAllPricingOpen(true)}
+        >
+          <Text style={st.outlineBtnText}>All Pricing</Text>
+        </TouchableOpacity>
+      ) : null}
       {providers.length === 0 ? (
         <View style={st.emptyBox}>
           <Text style={st.emptyTitle}>No AI Providers Available</Text>
@@ -1338,6 +1395,9 @@ export const AiGovernanceScreen = ({
                 {textOf(chatFileKey) || 'No instruction text yet.'}
               </Text>
             </TouchableOpacity>
+            <Text style={st.charCount}>
+              {(textOf(chatFileKey) || '').length} characters
+            </Text>
             <View style={st.actionRow}>
               <TouchableOpacity
                 activeOpacity={0.8}
@@ -1485,28 +1545,18 @@ export const AiGovernanceScreen = ({
         Track monthly usage and remaining balance for each AI provider. Tokens
         are small units of text processed by the AI.
       </Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[st.chipRow, st.mt12]}
-      >
-        {THREE_MONTHS.map((m, i) => (
-          <TouchableOpacity
-            key={m.label}
-            activeOpacity={0.8}
-            disabled={usageLoading}
-            style={[st.chip, i === monthIdx && st.chipOn]}
-            onPress={() => {
-              setMonthIdx(i);
-              loadUsage(i);
-            }}
-          >
-            <Text style={[st.chipText, i === monthIdx && st.chipTextOn]}>
-              {m.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      <View style={[st.rowBetween, st.mt12]}>
+        <Text style={st.monthLabel}>{THREE_MONTHS[0].label}</Text>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => {
+            setReportOpen(true);
+            loadReport(0);
+          }}
+        >
+          <Text style={st.quotaBtn}>View Usage Details ›</Text>
+        </TouchableOpacity>
+      </View>
       {usageLoading ? (
         <ActivityIndicator color={appColors.maroon} style={st.mv16} />
       ) : providerCards.length === 0 ? (
@@ -1691,15 +1741,22 @@ export const AiGovernanceScreen = ({
             { paddingBottom: insets.bottom + scaleWidth(12) },
           ]}
         >
-          {draftCount > 0 ? (
+          {ctxInvalid || histInvalid ? (
+            <Text style={st.saveHint}>
+              Fix the reply length / memory values to save.
+            </Text>
+          ) : draftCount > 0 ? (
             <Text style={st.saveHint}>
               {draftCount} unsaved instruction edit{draftCount > 1 ? 's' : ''}
             </Text>
           ) : null}
           <TouchableOpacity
             activeOpacity={0.9}
-            disabled={saving}
-            style={[st.saveBtn, saving && st.disabled]}
+            disabled={saving || ctxInvalid || histInvalid}
+            style={[
+              st.saveBtn,
+              (saving || ctxInvalid || histInvalid) && st.disabled,
+            ]}
             onPress={onSave}
           >
             {saving ? <ActivityIndicator color={appColors.white} /> : null}
@@ -1758,8 +1815,44 @@ export const AiGovernanceScreen = ({
         onCancel={() => setResetTarget(null)}
       />
 
+      <UsageReportModal
+        visible={reportOpen}
+        monthIdx={reportIdx}
+        rows={reportRows}
+        loading={reportLoading}
+        onMonth={loadReport}
+        onClose={() => setReportOpen(false)}
+      />
+
+      <AllPricingModal
+        visible={allPricingOpen}
+        providers={providers}
+        syncing={syncing}
+        revertingId={revertingId}
+        onSync={onSync}
+        onOverride={openPricing}
+        onRevert={revertModel}
+        onClose={() => setAllPricingOpen(false)}
+        pricingModal={
+          allPricingOpen ? (
+            <PricingModal
+              model={pricingTarget}
+              inPrice={inPrice}
+              outPrice={outPrice}
+              setInPrice={setInPrice}
+              setOutPrice={setOutPrice}
+              error={priceError}
+              saving={savingPrice}
+              onSave={savePricing}
+              onClear={clearPricing}
+              onClose={() => !savingPrice && setPricingTarget(null)}
+            />
+          ) : null
+        }
+      />
+
       <PricingModal
-        model={pricingTarget}
+        model={allPricingOpen ? null : pricingTarget}
         inPrice={inPrice}
         outPrice={outPrice}
         setInPrice={setInPrice}
@@ -1779,7 +1872,7 @@ export const AiGovernanceScreen = ({
           setBudgetsMap(prev => ({ ...prev, [key]: rec }))
         }
         onChanged={() =>
-          Promise.all([loadBudgets(), loadUsage(monthIdx)]).then(() => {})
+          Promise.all([loadBudgets(), loadUsage(0)]).then(() => {})
         }
       />
     </ImageBackground>
@@ -1813,6 +1906,14 @@ const PromptEditorModal = ({
 }) => {
   const insets = useSafeAreaInsets();
   const idx = fileKey ? list.indexOf(fileKey) : -1;
+  // Web editor: S / M / L text size and a Copy button.
+  const [size, setSize] = useState<'S' | 'M' | 'L'>('M');
+  const fontSize = size === 'S' ? 12 : size === 'L' ? 16 : 14;
+  const onCopy = () => {
+    if (text) {
+      Share.share({ message: text }).catch(() => {});
+    }
+  };
   return (
     <Modal
       visible={!!fileKey}
@@ -1868,6 +1969,27 @@ const PromptEditorModal = ({
             </TouchableOpacity>
           </View>
         </View>
+        <View style={[st.editorTools, st.editorTools2]}>
+          <View style={st.navRow}>
+            {(['S', 'M', 'L'] as const).map(z => (
+              <TouchableOpacity
+                key={z}
+                style={[st.sizeBtn, size === z && st.sizeBtnOn]}
+                onPress={() => setSize(z)}
+              >
+                <Text style={[st.sizeText, size === z && st.sizeTextOn]}>
+                  {z}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <View style={st.navRow}>
+            <Text style={st.charCount}>{text.length} characters</Text>
+            <TouchableOpacity style={st.smallBtnGhost} onPress={onCopy}>
+              <Text style={st.smallBtnGhostText}>Copy</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
         <TextInput
           value={text}
           onChangeText={onChange}
@@ -1875,7 +1997,7 @@ const PromptEditorModal = ({
           textAlignVertical="top"
           placeholder="Enter full prompt instructions here..."
           placeholderTextColor={appColors.gray}
-          style={st.editorInput}
+          style={[st.editorInput, { fontSize: scaleWidth(fontSize) }]}
           autoCorrect={false}
           autoCapitalize="none"
         />
@@ -1899,6 +2021,289 @@ const PromptEditorModal = ({
         </View>
       </KeyboardAvoidingView>
       {resetModal}
+    </Modal>
+  );
+};
+
+/* ------------------------------------------------------------------------ */
+/* Monthly usage report (web "Monthly Usage Report" modal)                   */
+/* ------------------------------------------------------------------------ */
+
+const UsageReportModal = ({
+  visible,
+  monthIdx,
+  rows,
+  loading,
+  onMonth,
+  onClose,
+}: {
+  visible: boolean;
+  monthIdx: number;
+  rows: ProviderUsage[];
+  loading: boolean;
+  onMonth: (i: number) => void;
+  onClose: () => void;
+}) => {
+  const month = THREE_MONTHS[monthIdx].label;
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View style={st.sheetBackdrop}>
+        <View style={st.sheet}>
+          <View style={[st.editorHead, st.px0]}>
+            <View style={st.flex1}>
+              <Text style={st.title}>Monthly Usage Report</Text>
+              <Text style={st.subtitle}>
+                Summary of AI capacity used by your team this month.
+              </Text>
+            </View>
+            <TouchableOpacity onPress={onClose} style={st.closeBtn}>
+              <Text style={st.closeText}>✕</Text>
+            </TouchableOpacity>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={st.chipRow}
+          >
+            {THREE_MONTHS.map((m, i) => (
+              <TouchableOpacity
+                key={m.label}
+                activeOpacity={0.8}
+                disabled={loading}
+                style={[st.chip, i === monthIdx && st.chipOn]}
+                onPress={() => onMonth(i)}
+              >
+                <Text style={[st.chipText, i === monthIdx && st.chipTextOn]}>
+                  {m.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+          <Text style={[st.fieldLabel, st.mt12]}>
+            MONTHLY ALLOWANCE & CURRENT USAGE
+            {loading ? `  ·  Updating ${month}...` : ''}
+          </Text>
+          <ScrollView style={st.reportList}>
+            {loading ? (
+              <ActivityIndicator color={appColors.maroon} style={st.mv16} />
+            ) : rows.length === 0 ? (
+              <Text style={st.emptyText}>
+                No model usage records found for {month}.
+              </Text>
+            ) : (
+              rows.map((row: any, i) => {
+                const num = (v: any) => (isNaN(Number(v)) ? 0 : Number(v));
+                const total = num(
+                  row?.total_spent ??
+                    row?.budget_spent_usd ??
+                    row?.spent_usd ??
+                    row?.total_cost_usd ??
+                    0,
+                );
+                const meta = statusMeta(
+                  row?.status,
+                  row?.statusLabel ?? row?.status_label,
+                );
+                return (
+                  <View key={`${i}`} style={st.reportRow}>
+                    <View style={st.rowBetween}>
+                      <Text style={[st.blockTitle, st.flex1]} numberOfLines={1}>
+                        {row?.provider ||
+                          row?.provider_name ||
+                          row?.provider_slug}
+                      </Text>
+                      <Text
+                        style={[
+                          st.statusBadge,
+                          { color: meta.fg, backgroundColor: meta.bg },
+                        ]}
+                      >
+                        {meta.label}
+                      </Text>
+                    </View>
+                    <View style={st.statRow}>
+                      <View style={st.stat}>
+                        <Text style={st.statLabel}>Sagemaker Spent</Text>
+                        <Text style={st.statValue}>
+                          {fmtUsd(num(row?.sagemaker_spent ?? 0))}
+                        </Text>
+                      </View>
+                      <View style={st.stat}>
+                        <Text style={st.statLabel}>Chatbot Spent</Text>
+                        <Text style={st.statValue}>
+                          {fmtUsd(num(row?.chatbot_spent ?? 0))}
+                        </Text>
+                      </View>
+                      <View style={st.stat}>
+                        <Text style={st.statLabel}>Total Spent</Text>
+                        <Text style={st.statValue}>{fmtUsd(total)}</Text>
+                      </View>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
+          <Text style={[st.hint, st.mt12]}>
+            Monthly billing period for {month}
+          </Text>
+          <TouchableOpacity
+            activeOpacity={0.9}
+            style={[st.saveBtn, st.mt12]}
+            onPress={onClose}
+          >
+            <Text style={st.saveBtnText}>Close</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
+/* ------------------------------------------------------------------------ */
+/* All pricing (web "All Pricing" modal)                                     */
+/* ------------------------------------------------------------------------ */
+
+const AllPricingModal = ({
+  visible,
+  providers,
+  syncing,
+  revertingId,
+  onSync,
+  onOverride,
+  onRevert,
+  onClose,
+  pricingModal,
+}: {
+  visible: boolean;
+  providers: LlmProvider[];
+  syncing: boolean;
+  revertingId: string | null;
+  onSync: () => void;
+  onOverride: (m: LlmModel) => void;
+  onRevert: (m: LlmModel) => void;
+  onClose: () => void;
+  pricingModal: React.ReactNode;
+}) => {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
+      <View
+        style={[st.editorWrap, { paddingTop: insets.top + scaleWidth(10) }]}
+      >
+        <View style={st.editorHead}>
+          <View style={st.flex1}>
+            <Text style={st.title}>All Model Pricing</Text>
+            <Text style={st.subtitle}>USD per 1M tokens</Text>
+          </View>
+          <TouchableOpacity onPress={onClose} style={st.closeBtn}>
+            <Text style={st.closeText}>✕</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={st.px16}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            disabled={syncing}
+            style={st.outlineBtn}
+            onPress={onSync}
+          >
+            {syncing ? (
+              <ActivityIndicator size="small" color={appColors.maroon} />
+            ) : null}
+            <Text style={st.outlineBtnText}>
+              {syncing ? 'Syncing...' : '↻  Sync Pricing'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+        <ScrollView
+          contentContainerStyle={[
+            st.px16,
+            { paddingBottom: insets.bottom + scaleWidth(24) },
+          ]}
+        >
+          {providers.map(prov => (
+            <View key={prov.provider_id} style={st.mt16}>
+              <Text style={st.blockTitle}>{prov.provider_name}</Text>
+              {(prov.models ?? []).length === 0 ? (
+                <Text style={st.empty}>No active models</Text>
+              ) : (
+                (prov.models ?? []).map(m => {
+                  const pr = getModelPricing(m);
+                  const id = String(m.id ?? m.model_name);
+                  const updated = formatUpdatedAt(m.price_updated_at);
+                  return (
+                    <View key={id} style={st.reportRow}>
+                      <Text style={st.optionTextOn} numberOfLines={1}>
+                        {m.display_name || m.model_name}
+                      </Text>
+                      <Text style={st.costText}>
+                        In {formatTokenCost(pr?.inputCost ?? null)} · Out{' '}
+                        {formatTokenCost(pr?.outputCost ?? null)}
+                      </Text>
+                      <View style={st.badgeRow}>
+                        {m.is_manual_override ? (
+                          <View style={[st.badge, st.overrideBadge]}>
+                            <Image source={icLock} style={st.badgeIcon} />
+                            <Text style={st.overrideText}>Manual Override</Text>
+                          </View>
+                        ) : (
+                          <Text style={st.mutedBadge}>Source: System</Text>
+                        )}
+                        {m.has_source_discrepancy ? (
+                          <Text style={st.warnBadge}>⚠ Sources differ</Text>
+                        ) : null}
+                      </View>
+                      {updated ? (
+                        <Text style={st.updated}>Last updated {updated}</Text>
+                      ) : null}
+                      <View style={st.actionRow}>
+                        <TouchableOpacity
+                          activeOpacity={0.8}
+                          style={st.smallBtn}
+                          onPress={() => onOverride(m)}
+                        >
+                          <Text style={st.smallBtnText}>Override</Text>
+                        </TouchableOpacity>
+                        {m.is_manual_override ? (
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            disabled={!!revertingId}
+                            style={[
+                              st.smallBtnGhost,
+                              !!revertingId && st.disabled,
+                            ]}
+                            onPress={() => onRevert(m)}
+                          >
+                            {revertingId === id ? (
+                              <ActivityIndicator
+                                size="small"
+                                color={appColors.maroon}
+                              />
+                            ) : (
+                              <Text style={st.smallBtnGhostText}>Revert</Text>
+                            )}
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          ))}
+        </ScrollView>
+      </View>
+      {pricingModal}
     </Modal>
   );
 };
@@ -2457,6 +2862,33 @@ const shadow = {
 };
 
 const st = StyleSheet.create({
+  charCount: {
+    ...typography(400, 12, 'gray'),
+    marginTop: scaleWidth(6),
+  },
+  editorTools2: { marginTop: 0 },
+  sizeBtn: {
+    paddingHorizontal: scaleWidth(10),
+    paddingVertical: scaleWidth(4),
+    borderRadius: scaleWidth(8),
+    borderWidth: 1,
+    borderColor: appColors.inputBorder,
+    marginRight: scaleWidth(6),
+  },
+  sizeBtnOn: {
+    backgroundColor: appColors.maroon,
+    borderColor: appColors.maroon,
+  },
+  sizeText: { ...typography(600, 12, 'black') },
+  sizeTextOn: { color: appColors.white },
+  monthLabel: { ...typography(600, 13, 'black') },
+  reportList: { maxHeight: scaleWidth(380), marginTop: scaleWidth(8) },
+  reportRow: {
+    paddingVertical: scaleWidth(10),
+    borderBottomWidth: 1,
+    borderBottomColor: appColors.inputBorder,
+  },
+  px16: { paddingHorizontal: scaleWidth(16) },
   bg: { flex: 1, backgroundColor: appColors.background },
   top: { paddingHorizontal: scaleWidth(20) },
   scroll: { paddingHorizontal: scaleWidth(20), paddingTop: scaleWidth(4) },

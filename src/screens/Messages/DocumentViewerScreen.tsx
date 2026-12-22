@@ -52,12 +52,8 @@ export const DocumentViewerScreen = ({
   route,
 }: AppScreenProps<'DocumentViewer'>) => {
   const insets = useSafeAreaInsets();
-  const {url, name, type, fileKey, isImage} = route.params;
+  const {url, name, fileKey, isImage} = route.params;
   const [loading, setLoading] = React.useState(true);
-
-  const isPdf =
-    (type ?? '').includes('pdf') ||
-    (name ?? '').toLowerCase().endsWith('.pdf');
 
   // Cache the document by its stable key. On iOS the WKWebView loads the cached
   // local file:// (instant on re-open, no re-download). Seed synchronously from

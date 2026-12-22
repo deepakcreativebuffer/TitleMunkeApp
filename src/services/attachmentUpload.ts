@@ -327,6 +327,25 @@ export const getCurrentLocation = async (): Promise<{
   });
 };
 
+// The path blob-util should read the upload body from.
+// - Android content:// URIs (document picker, Downloads, Drive …) are passed
+//   through untouched: wrap() reads them via the ContentResolver, and their
+//   ids are percent-encoded (e.g. raw%3A%2Fstorage%2F…) — decoding them
+//   changes the URI and the file can't be found.
+// - file:// URIs (both platforms) become bare paths, decoded so names with
+//   spaces or accents (%20, %C3%A9) point at the real file.
+export const uploadPath = (uri: string): string => {
+  if (uri.startsWith('content://')) {
+    return uri;
+  }
+  const bare = uri.replace(/^file:\/\//, '');
+  try {
+    return decodeURIComponent(bare);
+  } catch {
+    return bare;
+  }
+};
+
 // Upload one picked file to S3 via a presigned URL and return its descriptor.
 export const uploadAttachment = async (
   file: PickedFile,
@@ -337,15 +356,12 @@ export const uploadAttachment = async (
     fileSize: file.size,
   });
 
-  // blob-util wants a bare path (no file:// on iOS) or a content:// uri.
-  const path =
-    Platform.OS === 'ios' ? file.uri.replace('file://', '') : file.uri;
 
   const res = await ReactNativeBlobUtil.fetch(
     'PUT',
     uploadUrl,
     {'Content-Type': file.type},
-    ReactNativeBlobUtil.wrap(decodeURIComponent(path)),
+    ReactNativeBlobUtil.wrap(uploadPath(file.uri)),
   );
   const status = res.info().status;
   if (status < 200 || status >= 300) {
@@ -379,15 +395,12 @@ export const uploadProfileImage = async (
     fileType: file.type,
   });
 
-  // blob-util wants a bare path (no file:// on iOS) or a content:// uri.
-  const path =
-    Platform.OS === 'ios' ? file.uri.replace('file://', '') : file.uri;
 
   const res = await ReactNativeBlobUtil.fetch(
     'PUT',
     uploadUrl,
     {'Content-Type': file.type},
-    ReactNativeBlobUtil.wrap(decodeURIComponent(path)),
+    ReactNativeBlobUtil.wrap(uploadPath(file.uri)),
   );
   const status = res.info().status;
   if (status < 200 || status >= 300) {

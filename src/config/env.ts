@@ -59,7 +59,9 @@ const staging: EnvConfig = {
   cognitoUserPoolId: 'us-east-1_dWTgp3ixk',
   cognitoClientId: '39rcm9veqfhbm00j3ljbbpatsf',
   docBucketUrl: DOC_BUCKET,
-  bulkUploadTemplateUrl: `${DOC_BUCKET}/Bulk+Upload+Template.xlsx`,
+  // Real spaces, not '+': /get-signed-url-for-object signs the key literally,
+  // so "Bulk+Upload+Template.xlsx" is a 404 (the web's raw link is a 403).
+  bulkUploadTemplateUrl: `${DOC_BUCKET}/Bulk Upload Template.xlsx`,
   googleMapsApiKey: 'AIzaSyAqRDjz2kI4-m76Rgb7uCVOtMAVgmZu_eE',
   websiteUrl: 'https://titlemunke.com',
 };
