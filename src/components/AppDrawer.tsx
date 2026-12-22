@@ -16,6 +16,7 @@ import { appColors, typography, scaleWidth, SCREEN_WIDTH } from '../global';
 import { navigationRef } from '../navigators/navigationRef';
 import { store } from '../store';
 import { isOrgRole, isAdminRole } from '../utils';
+import { logoutThunk } from '../thunks';
 
 const headerBg = require('../assets/images/drawer-header.png');
 const logoIcon = require('../assets/images/logo-icon.png');
@@ -26,6 +27,7 @@ const icSettings = require('../assets/images/ic-settings.png');
 const icSearch = require('../assets/images/ic-search.png');
 const icFilter = require('../assets/images/ic-filter.png');
 const icShield = require('../assets/images/ic-shield.png');
+const icLogout = require('../assets/images/ic-logout.png');
 
 const PANEL_W = Math.min(scaleWidth(300), SCREEN_WIDTH * 0.82);
 
@@ -38,16 +40,16 @@ type Item = {
   badge?: boolean; // show the messaging unread count
 };
 
-// Messages, Nearby Search and Requests live in the bottom tab bar, so they're
-// not in the drawer. Settings moved out of the tab bar into the drawer
-// (reached as a top-level stack route).
+// Requests lives in the bottom tab bar (Chat and Nearby Search are hidden
+// there for now — see TabBar HIDDEN_TABS). Settings is reached as a top-level
+// stack route; Log Out sits below the menu.
 const ITEMS: Item[] = [
   { key: 'Dashboard', label: 'Dashboard', icon: icHome, route: 'Home' },
   {
     key: 'AdvancedSearch',
     label: 'Advanced Search',
     icon: icFilter,
-    rootRoute: 'AdvancedSearch',
+    route: 'AdvancedSearch',
   },
   { key: 'Agents', label: 'Agents', icon: icPeople, rootRoute: 'Agents' },
   { key: 'Logs', label: 'Audit Logs', icon: icList, rootRoute: 'Logs' },
@@ -67,7 +69,7 @@ const ORG_ITEMS: Item[] = [
     key: 'AdvancedSearch',
     label: 'Advanced Search',
     icon: icFilter,
-    rootRoute: 'AdvancedSearch',
+    route: 'AdvancedSearch',
   },
   { key: 'Users', label: 'Users', icon: icPeople, rootRoute: 'OrgUsers' },
   { key: 'Logs', label: 'Audit Logs', icon: icList, rootRoute: 'Logs' },
@@ -87,7 +89,7 @@ const ADMIN_ITEMS: Item[] = [
     key: 'AdvancedSearch',
     label: 'Advanced Search',
     icon: icFilter,
-    rootRoute: 'AdvancedSearch',
+    route: 'AdvancedSearch',
   },
   { key: 'Users', label: 'Users', icon: icPeople, rootRoute: 'AdminUsers' },
   {
@@ -141,6 +143,7 @@ export const AppDrawer = ({
 }) => {
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const anim = useRef(new Animated.Value(0)).current;
 
   const profile = store.getState().user.user;
@@ -198,6 +201,25 @@ export const AppDrawer = ({
     }
   };
 
+  // Same flow as Settings → Log Out (audit log + Cognito sign-out + state
+  // reset), then straight to the login screen.
+  const doLogout = () => {
+    setConfirmLogout(false);
+    onClose();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    store.dispatch(logoutThunk() as any);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (navigationRef as any).reset({
+      index: 0,
+      routes: [{ name: 'LoginScreen' }],
+    });
+  };
+
+  const closeDrawer = () => {
+    setConfirmLogout(false);
+    onClose();
+  };
+
   const translateX = anim.interpolate({
     inputRange: [0, 1],
     outputRange: [-PANEL_W, 0],
@@ -208,10 +230,10 @@ export const AppDrawer = ({
       visible={visible}
       transparent
       animationType="none"
-      onRequestClose={onClose}
+      onRequestClose={closeDrawer}
     >
       <View style={styles.root}>
-        <TouchableWithoutFeedback onPress={onClose}>
+        <TouchableWithoutFeedback onPress={closeDrawer}>
           <Animated.View style={[styles.backdrop, { opacity: anim }]} />
         </TouchableWithoutFeedback>
 
@@ -276,9 +298,53 @@ export const AppDrawer = ({
               );
             })}
 
+            <View style={styles.divider} />
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setConfirmLogout(true)}
+              style={[styles.item, styles.logoutItem]}
+              accessibilityRole="button"
+              accessibilityLabel="Log Out"
+            >
+              <Image
+                source={icLogout}
+                style={[styles.itemIcon, { tintColor: appColors.maroon }]}
+              />
+              <Text style={[styles.itemLabel, styles.itemLabelActive]}>
+                Log Out
+              </Text>
+            </TouchableOpacity>
+
             <Text style={styles.version}>v1.0 · Title Munke</Text>
           </View>
         </Animated.View>
+
+        {confirmLogout ? (
+          <View style={styles.confirmOverlay}>
+            <View style={styles.confirmCard}>
+              <Text style={styles.confirmTitle}>Log out?</Text>
+              <Text style={styles.confirmMsg}>
+                You'll need to sign in again to access your account.
+              </Text>
+              <View style={styles.confirmActions}>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  style={[styles.confirmBtn, styles.confirmCancel]}
+                  onPress={() => setConfirmLogout(false)}
+                >
+                  <Text style={styles.confirmCancelText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  style={[styles.confirmBtn, styles.confirmDanger]}
+                  onPress={doLogout}
+                >
+                  <Text style={styles.confirmDangerText}>Log Out</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        ) : null}
       </View>
     </Modal>
   );

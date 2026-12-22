@@ -6,6 +6,7 @@ import type { NearbyProperty } from '../data/nearbyProperties';
 export type TabParamList = {
   Home: undefined;
   SearchHistory: undefined;
+  AdvancedSearch: undefined;
   Messages: undefined;
   NearbySearch: undefined;
   Requests: undefined;

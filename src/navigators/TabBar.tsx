@@ -9,6 +9,7 @@ import {totalUnreadSelector} from '../slices';
 const ICONS: Record<string, number> = {
   Home: require('../assets/images/ic-home.png'),
   SearchHistory: require('../assets/images/ic-clock.png'),
+  AdvancedSearch: require('../assets/images/ic-filter.png'),
   NearbySearch: require('../assets/images/ic-pin.png'),
   Requests: require('../assets/images/ic-file.png'),
 };
@@ -66,10 +67,16 @@ const ChatIcon = ({color, size}: {color: string; size: number}) => {
 const LABELS: Record<string, string> = {
   Home: 'Dashboard',
   SearchHistory: 'Searches',
+  AdvancedSearch: 'Advanced',
   Messages: 'Chat',
   NearbySearch: 'Nearby',
   Requests: 'Requests',
 };
+
+// Tabs hidden from the bar for now. The screens stay registered so deep links
+// / push taps (e.g. a chat notification → Messages) still work; remove a name
+// here to bring its button back.
+const HIDDEN_TABS = new Set(['Messages', 'NearbySearch']);
 
 export const TabBar = ({state, navigation}: BottomTabBarProps) => {
   const insets = useSafeAreaInsets();
@@ -82,6 +89,9 @@ export const TabBar = ({state, navigation}: BottomTabBarProps) => {
         {bottom: Math.max(insets.bottom, scaleWidth(12))},
       ]}>
       {state.routes.map((route, index) => {
+        if (HIDDEN_TABS.has(route.name)) {
+          return null;
+        }
         const focused = state.index === index;
         const onPress = () => {
           const event = navigation.emit({
